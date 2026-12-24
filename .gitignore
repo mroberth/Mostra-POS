@@ -1,0 +1,59 @@
+# ==============================================================================
+# Mostra — Monorepo .gitignore
+# ==============================================================================
+
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Backend (PHP / Composer / PHPUnit)
+backend/vendor/
+backend/.phpunit.result.cache
+backend/.phpunit.cache/
+backend/storage/logs/*.log
+backend/storage/cache/*
+backend/storage/ratelimit/*
+backend/public/uploads/*
+!backend/storage/**/.gitkeep
+!backend/public/uploads/**/.gitkeep
+
+# Frontend (Node / Vite / TypeScript)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.local
+*.tsbuildinfo
+
+# Agente de Impresión (.NET 8)
+print-agent/**/bin/
+print-agent/**/obj/
+print-agent/**/TestResults/
+print-agent/.vs/
+*.user
+
+# Logs y temporales
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+/tmp/
+
+# Archivos de sistema operativo e IDEs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~

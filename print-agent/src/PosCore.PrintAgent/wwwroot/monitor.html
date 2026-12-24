@@ -1,0 +1,1140 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Monitor de Impresora Virtual — Mostra</title>
+  <style>
+    :root {
+      /* Tokens DMR Stack (coherentes con frontend/src/index.css) */
+      --bg-canvas: #f8f9fa;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border-subtle: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --border-focus: #008ba5;
+      --text-primary: #0a1136;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+
+      --brand-primary: #0a1136;
+      --brand-primary-hover: #162052;
+      --brand-primary-fg: #ffffff;
+      --brand-interactive: #008ba5;
+      --brand-tint: #e6f7f5;
+      --brand-accent: #26d3b4;
+      --brand-accent-fg: #0a1136;
+
+      --status-success: #15803d;
+      --status-success-bg: #dcfce7;
+      --status-success-border: #86efac;
+      --status-warning: #92400e;
+      --status-warning-bg: #fef3c7;
+      --status-warning-border: #fde68a;
+      --status-danger: #b91c1c;
+      --status-danger-bg: #fee2e2;
+      --status-danger-border: #fca5a5;
+      --status-info: #0369a1;
+      --status-info-bg: #e0f2fe;
+      --status-info-border: #7dd3fc;
+
+      --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --shadow-paper: 0 12px 28px -14px rgba(10, 17, 54, 0.22);
+      --shadow-floating: 0 10px 28px -10px rgba(10, 17, 54, 0.18);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+
+    :where(button, select, input, a):focus-visible {
+      outline: 2px solid var(--brand-accent);
+      outline-offset: 2px;
+    }
+
+    .topbar {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--brand-primary);
+      color: var(--brand-accent);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      font-family: var(--font-mono);
+      flex-shrink: 0;
+    }
+
+    .topbar-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--text-primary);
+    }
+
+    .topbar-sub {
+      margin: 0;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .badge-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    .badge-success {
+      color: var(--status-success);
+      background: var(--status-success-bg);
+      border-color: var(--status-success-border);
+    }
+
+    .badge-warning {
+      color: var(--status-warning);
+      background: var(--status-warning-bg);
+      border-color: var(--status-warning-border);
+    }
+
+    .badge-danger {
+      color: var(--status-danger);
+      background: var(--status-danger-bg);
+      border-color: var(--status-danger-border);
+    }
+
+    .badge-info {
+      color: var(--status-info);
+      background: var(--status-info-bg);
+      border-color: var(--status-info-border);
+    }
+
+    .layout {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 360px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .panel-title {
+      margin: 0 0 12px 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .panel-meta {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--bg-subtle);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .seg-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .seg-btn.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .fault-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .fault-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+
+    .fault-btn:hover {
+      background: var(--bg-subtle);
+    }
+
+    .fault-btn.active[data-state="lista"] {
+      color: var(--status-success);
+      background: var(--status-success-bg);
+      border-color: var(--status-success-border);
+    }
+
+    .fault-btn.active[data-state="sin_papel"] {
+      color: var(--status-warning);
+      background: var(--status-warning-bg);
+      border-color: var(--status-warning-border);
+    }
+
+    .fault-btn.active[data-state="tapa_abierta"] {
+      color: var(--status-warning);
+      background: var(--status-warning-bg);
+      border-color: var(--status-warning-border);
+    }
+
+    .fault-btn.active[data-state="desconectada"] {
+      color: var(--status-danger);
+      background: var(--status-danger-bg);
+      border-color: var(--status-danger-border);
+    }
+
+    .action-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .select-input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .btn-primary {
+      width: 100%;
+      min-height: 40px;
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--brand-primary);
+      background: var(--brand-primary);
+      color: var(--brand-primary-fg);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover {
+      background: var(--brand-primary-hover);
+    }
+
+    .btn-secondary {
+      min-height: 36px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-subtle);
+    }
+
+    .btn-secondary.active {
+      border-color: var(--brand-interactive);
+      background: var(--brand-tint);
+      color: var(--text-primary);
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 390px;
+      overflow-y: auto;
+    }
+
+    .history-item {
+      width: 100%;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+    }
+
+    .history-item:hover {
+      background: var(--bg-subtle);
+    }
+
+    .history-item.active {
+      border-color: var(--brand-interactive);
+      background: var(--brand-tint);
+    }
+
+    .history-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .history-doc {
+      font-weight: 700;
+      font-size: 13px;
+      font-family: var(--font-mono);
+    }
+
+    .history-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .viewer-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .viewer-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .paper-stage {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 20px;
+      overflow-x: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 460px;
+    }
+
+    .paper-roll {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      box-shadow: var(--shadow-paper);
+      padding: 18px 20px 24px 20px;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+      position: relative;
+      max-width: 100%;
+    }
+
+    .paper-roll.cols-42 {
+      width: calc(42ch + 42px);
+    }
+
+    .paper-roll.cols-32 {
+      width: calc(32ch + 42px);
+    }
+
+    .ruler-wrap {
+      margin: 0 0 12px 0;
+      padding: 6px 0 8px 0;
+      border-bottom: 1px dashed var(--border-strong);
+      user-select: none;
+    }
+
+    .ruler-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-sans);
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+      letter-spacing: 0.02em;
+    }
+
+    .ruler {
+      margin: 0;
+      color: var(--brand-interactive);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.15;
+      white-space: pre;
+      letter-spacing: 0;
+      opacity: 0.85;
+    }
+
+    .ticket-lines {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .t-line {
+      white-space: pre;
+      min-height: 1.45em;
+      padding: 0 2px;
+      margin: 0 -2px;
+      border-radius: 2px;
+    }
+
+    .t-line.align-center {
+      text-align: center;
+    }
+
+    .t-line.align-right {
+      text-align: right;
+    }
+
+    .t-line.bold {
+      font-weight: 700;
+    }
+
+    .t-line.double-h {
+      /* GS ! 0x01 escala únicamente la altura: conserva el ancho exacto de 1ch por columna */
+      font-size: 13px;
+      line-height: 1.45;
+      transform: scaleY(1.42);
+      transform-origin: center;
+      margin-top: 4px;
+      margin-bottom: 4px;
+    }
+
+    .t-line.double-w {
+      letter-spacing: 0.45em;
+    }
+
+    .t-line.overflow {
+      background: var(--status-danger-bg);
+      color: var(--status-danger);
+      box-shadow: inset 3px 0 0 var(--status-danger);
+    }
+
+    .paper-edge {
+      margin-top: 16px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border-strong);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .hex-box {
+      margin-top: 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      overflow: hidden;
+      display: none;
+    }
+
+    .hex-box.visible {
+      display: block;
+    }
+
+    .hex-header {
+      padding: 8px 12px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hex-pre {
+      margin: 0;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-primary);
+      overflow-x: auto;
+      max-height: 320px;
+      white-space: pre;
+    }
+
+    .events-bar {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .empty-state {
+      text-align: center;
+      color: var(--text-muted);
+      padding: 40px 20px;
+      font-family: var(--font-sans);
+    }
+
+    .empty-state strong {
+      display: block;
+      color: var(--text-primary);
+      margin-bottom: 4px;
+      font-size: 14px;
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      max-width: 380px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-left: 4px solid var(--brand-interactive);
+      color: var(--text-primary);
+      border-radius: 10px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow-floating);
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 160ms ease, transform 160ms ease;
+      z-index: 50;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .toast.error {
+      border-left-color: var(--status-danger);
+      background: var(--status-danger-bg);
+      color: var(--status-danger);
+      border-color: var(--status-danger-border);
+    }
+
+    .toast.success {
+      border-left-color: var(--status-success);
+    }
+
+    .footer {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 0 20px 24px 20px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 1023px) {
+      .layout {
+        grid-template-columns: 1fr;
+        padding: 14px;
+      }
+      .paper-stage {
+        padding: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-mark">POS</div>
+      <div>
+        <h1 class="topbar-title">Monitor de Impresora Virtual</h1>
+        <p class="topbar-sub" id="agentMeta">Cargando estado del agente…</p>
+      </div>
+    </div>
+    <div class="status-strip">
+      <span class="badge" id="wsBadge"><span class="badge-dot"></span>WebSocket conectando</span>
+      <span class="badge badge-info" id="sinkBadge">Sink: virtual</span>
+      <span class="badge badge-success" id="hwBadge"><span class="badge-dot"></span>Lista</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="stack">
+      <section class="panel">
+        <h2 class="panel-title">
+          Ancho del rollo térmico
+          <span class="panel-meta" id="activeColsLabel">42 cols</span>
+        </h2>
+        <div class="segmented" role="group" aria-label="Selector de ancho de papel">
+          <button type="button" class="seg-btn active" data-profile="80mm_42col" id="btn80">80 mm (42 cols)</button>
+          <button type="button" class="seg-btn" data-profile="58mm_32col" id="btn58">58 mm (32 cols)</button>
+        </div>
+
+        <div class="action-row">
+          <div class="field-row">
+            <select id="sampleType" class="select-input" aria-label="Tipo de ticket de prueba">
+              <option value="ticket_venta">Ticket de venta</option>
+              <option value="corte_parcial">Corte parcial (X)</option>
+              <option value="cierre_caja">Cierre de caja (Z)</option>
+            </select>
+            <button type="button" class="btn-secondary" id="btnDrawer">Abrir cajón RJ11</button>
+          </div>
+          <button type="button" class="btn-primary" id="btnTestPrint">Imprimir ticket de prueba</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">
+          Simulación de fallas
+          <span class="panel-meta">Afecta HTTP 503</span>
+        </h2>
+        <div class="fault-grid" role="group" aria-label="Estado simulado de la impresora">
+          <button type="button" class="fault-btn active" data-state="lista">Lista</button>
+          <button type="button" class="fault-btn" data-state="sin_papel">Sin papel</button>
+          <button type="button" class="fault-btn" data-state="tapa_abierta">Tapa abierta</button>
+          <button type="button" class="fault-btn" data-state="desconectada">Desconectada</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">
+          Historial de tickets
+          <span class="panel-meta" id="historyCount">0 / 20</span>
+        </h2>
+        <div class="history-list" id="historyList">
+          <div class="empty-state">
+            <strong>Sin impresiones aún</strong>
+            Imprime un ticket de prueba o envía un JSON a <code>/api/imprimir</code>.
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <section class="panel">
+      <div class="viewer-toolbar">
+        <div>
+          <h2 class="panel-title" style="margin:0;">Vista previa del rollo térmico</h2>
+          <p class="topbar-sub" id="activeJobMeta">Esperando primer documento ESC/POS</p>
+        </div>
+        <div class="viewer-actions">
+          <span class="badge badge-danger" id="overflowBadge" style="display:none;">Excede ancho</span>
+          <button type="button" class="btn-secondary" id="btnToggleHex">Ver bytes en Hex</button>
+        </div>
+      </div>
+
+      <div class="paper-stage">
+        <div class="paper-roll cols-42" id="paperRoll">
+          <div class="ruler-wrap">
+            <div class="ruler-label">
+              <span>Regla de columnas</span>
+              <span id="rulerRangeLabel">1–42</span>
+            </div>
+            <pre class="ruler" id="rulerText"></pre>
+          </div>
+          <div class="ticket-lines" id="ticketLines">
+            <div class="empty-state">
+              <strong>Rollo listo para imprimir</strong>
+              Usa “Imprimir ticket de prueba” o envía un trabajo desde Mostra.
+            </div>
+          </div>
+          <div class="paper-edge" id="paperEdge" style="display:none;">
+            <span id="edgeEncoding">CP858</span>
+            <span id="edgeBytes">0 bytes</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="events-bar" id="eventsBar"></div>
+
+      <div class="hex-box" id="hexBox">
+        <div class="hex-header">
+          <span>Volcado hexadecimal ESC/POS</span>
+          <span id="hexLength">0 bytes</span>
+        </div>
+        <pre class="hex-pre" id="hexPre"></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Mostra Print Agent (ESC/POS + CP858/Latin1)</span>
+    <span>Desarrollado por DMR Stack</span>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const state = {
+        activeProfile: '80mm_42col',
+        activeCols: 42,
+        hwState: 'lista',
+        encoding: 'cp858',
+        history: [],
+        selectedJobId: null,
+        showHex: false,
+        lastEvents: [],
+      };
+
+      const el = {
+        agentMeta: document.getElementById('agentMeta'),
+        wsBadge: document.getElementById('wsBadge'),
+        sinkBadge: document.getElementById('sinkBadge'),
+        hwBadge: document.getElementById('hwBadge'),
+        activeColsLabel: document.getElementById('activeColsLabel'),
+        btn80: document.getElementById('btn80'),
+        btn58: document.getElementById('btn58'),
+        sampleType: document.getElementById('sampleType'),
+        btnDrawer: document.getElementById('btnDrawer'),
+        btnTestPrint: document.getElementById('btnTestPrint'),
+        historyCount: document.getElementById('historyCount'),
+        historyList: document.getElementById('historyList'),
+        activeJobMeta: document.getElementById('activeJobMeta'),
+        overflowBadge: document.getElementById('overflowBadge'),
+        btnToggleHex: document.getElementById('btnToggleHex'),
+        paperRoll: document.getElementById('paperRoll'),
+        rulerRangeLabel: document.getElementById('rulerRangeLabel'),
+        rulerText: document.getElementById('rulerText'),
+        ticketLines: document.getElementById('ticketLines'),
+        paperEdge: document.getElementById('paperEdge'),
+        edgeEncoding: document.getElementById('edgeEncoding'),
+        edgeBytes: document.getElementById('edgeBytes'),
+        eventsBar: document.getElementById('eventsBar'),
+        hexBox: document.getElementById('hexBox'),
+        hexLength: document.getElementById('hexLength'),
+        hexPre: document.getElementById('hexPre'),
+        toast: document.getElementById('toast'),
+      };
+
+      let toastTimer = null;
+      function showToast(message, kind = 'info') {
+        el.toast.textContent = message;
+        el.toast.className = 'toast show' + (kind === 'error' ? ' error' : kind === 'success' ? ' success' : '');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.toast.classList.remove('show'); }, 3400);
+      }
+
+      function buildRuler(cols) {
+        let tens = '';
+        let ones = '';
+        for (let i = 1; i <= cols; i++) {
+          tens += i % 10 === 0 ? String(i / 10) : ' ';
+          ones += String(i % 10);
+        }
+        return tens + '\n' + ones;
+      }
+
+      function stateLabel(s) {
+        switch (s) {
+          case 'sin_papel': return 'Sin papel';
+          case 'tapa_abierta': return 'Tapa abierta';
+          case 'desconectada': return 'Desconectada';
+          default: return 'Lista';
+        }
+      }
+
+      function typeLabel(t) {
+        switch (t) {
+          case 'corte_parcial': return 'Corte parcial';
+          case 'cierre_caja': return 'Cierre caja';
+          default: return 'Venta';
+        }
+      }
+
+      function applyStatus(status) {
+        if (!status) return;
+        state.activeProfile = status.perfil_ancho || '80mm_42col';
+        state.activeCols = Number(status.columnas) || (state.activeProfile === '58mm_32col' ? 32 : 42);
+        state.hwState = status.estado || 'lista';
+        state.encoding = status.codificacion || 'cp858';
+
+        el.agentMeta.textContent = `Agente v${status.version || '1.0.0'} · ${state.encoding.toUpperCase()} · ${state.activeCols} columnas`;
+        el.sinkBadge.textContent = `Sink: ${status.modo_sink || 'virtual'}`;
+        el.activeColsLabel.textContent = `${state.activeCols} cols`;
+
+        el.hwBadge.innerHTML = `<span class="badge-dot"></span>${stateLabel(state.hwState)}`;
+        el.hwBadge.className = 'badge ' + (
+          state.hwState === 'lista' ? 'badge-success' :
+          state.hwState === 'desconectada' ? 'badge-danger' : 'badge-warning'
+        );
+
+        el.btn80.classList.toggle('active', state.activeCols === 42);
+        el.btn58.classList.toggle('active', state.activeCols === 32);
+
+        document.querySelectorAll('.fault-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.state === state.hwState);
+        });
+
+        renderRulerAndActiveJob();
+      }
+
+      function renderRulerAndActiveJob() {
+        const cols = state.activeCols;
+        el.paperRoll.className = 'paper-roll ' + (cols === 32 ? 'cols-32' : 'cols-42');
+        el.rulerRangeLabel.textContent = `1–${cols}`;
+        el.rulerText.textContent = buildRuler(cols);
+
+        const job = state.history.find((h) => h.id === state.selectedJobId) || state.history[0];
+        if (!job) {
+          el.paperEdge.style.display = 'none';
+          el.overflowBadge.style.display = 'none';
+          el.hexPre.textContent = '';
+          el.hexLength.textContent = '0 bytes';
+          return;
+        }
+
+        state.selectedJobId = job.id;
+        el.activeJobMeta.textContent = `${typeLabel(job.tipo)} · ${job.numero_documento} · ${job.timestamp} · Origen: ${job.columnas} cols`;
+
+        let overflowCount = 0;
+        const frag = document.createDocumentFragment();
+        for (const line of job.lineas || []) {
+          const div = document.createElement('div');
+          const visualCols = line.columnas_visuales ?? ((line.texto || '').length * (line.doble_ancho ? 2 : 1));
+          const isOverflow = visualCols > cols;
+          if (isOverflow) overflowCount++;
+
+          const classes = ['t-line'];
+          if (line.alineacion === 'center') classes.push('align-center');
+          else if (line.alineacion === 'right') classes.push('align-right');
+          if (line.negrita) classes.push('bold');
+          if (line.doble_alto) classes.push('double-h');
+          if (line.doble_ancho) classes.push('double-w');
+          if (isOverflow) classes.push('overflow');
+
+          div.className = classes.join(' ');
+          div.textContent = line.texto && line.texto.length > 0 ? line.texto : ' ';
+          if (isOverflow) {
+            div.title = `Desborde: ${visualCols} cols visuales > ${cols} cols`;
+          }
+          frag.appendChild(div);
+        }
+
+        el.ticketLines.innerHTML = '';
+        el.ticketLines.appendChild(frag);
+
+        el.paperEdge.style.display = 'flex';
+        el.edgeEncoding.textContent = `Codificación: ${(job.codificacion || 'cp858').toUpperCase()}`;
+        el.edgeBytes.textContent = `${job.bytes_longitud || 0} bytes ESC/POS`;
+
+        if (overflowCount > 0) {
+          el.overflowBadge.style.display = 'inline-flex';
+          el.overflowBadge.textContent = `${overflowCount} línea(s) > ${cols} cols`;
+        } else {
+          el.overflowBadge.style.display = 'none';
+        }
+
+        el.hexPre.textContent = job.hex || '';
+        el.hexLength.textContent = `${job.bytes_longitud || 0} bytes`;
+
+        renderEvents(job.eventos || []);
+      }
+
+      function renderEvents(jobEvents) {
+        const merged = [...(jobEvents || []), ...state.lastEvents].slice(0, 4);
+        el.eventsBar.innerHTML = '';
+        for (const ev of merged) {
+          const badge = document.createElement('span');
+          badge.className = 'badge ' + (ev.tipo === 'cajon_abierto' ? 'badge-success' : 'badge-info');
+          const label = ev.tipo === 'cajon_abierto' ? 'Cajón abierto' : 'Corte';
+          badge.textContent = `${label} · ${ev.detalle || ev.timestamp || ''}`;
+          el.eventsBar.appendChild(badge);
+        }
+      }
+
+      function renderHistory() {
+        el.historyCount.textContent = `${state.history.length} / 20`;
+        if (state.history.length === 0) {
+          el.historyList.innerHTML = '<div class="empty-state"><strong>Sin impresiones aún</strong>Imprime un ticket de prueba o envía un JSON a <code>/api/imprimir</code>.</div>';
+          return;
+        }
+
+        const frag = document.createDocumentFragment();
+        for (const job of state.history) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'history-item' + (job.id === state.selectedJobId ? ' active' : '');
+          btn.addEventListener('click', () => {
+            state.selectedJobId = job.id;
+            renderHistory();
+            renderRulerAndActiveJob();
+          });
+
+          const top = document.createElement('div');
+          top.className = 'history-top';
+
+          const doc = document.createElement('span');
+          doc.className = 'history-doc';
+          doc.textContent = job.numero_documento || job.id;
+
+          const badge = document.createElement('span');
+          badge.className = 'badge' + (job.tiene_desborde ? ' badge-danger' : '');
+          badge.textContent = typeLabel(job.tipo);
+
+          top.append(doc, badge);
+
+          const meta = document.createElement('div');
+          meta.className = 'history-meta';
+          meta.textContent = `${job.columnas} cols · ${job.bytes_longitud} B · ${(job.timestamp || '').slice(11)}`;
+
+          btn.append(top, meta);
+          frag.appendChild(btn);
+        }
+
+        el.historyList.innerHTML = '';
+        el.historyList.appendChild(frag);
+      }
+
+      async function updateSimulator(payload) {
+        try {
+          const res = await fetch('/api/simulador/estado', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.mensaje || 'No se pudo cambiar el estado.', 'error');
+            return;
+          }
+          applyStatus(data);
+        } catch {
+          showToast('Error de conexión con el agente local.', 'error');
+        }
+      }
+
+      async function printSample() {
+        try {
+          const res = await fetch('/api/prueba', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              tipo: el.sampleType.value,
+              perfil_ancho: state.activeProfile,
+              abrir_cajon: false,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(`[HTTP ${res.status} ${data.codigo || 'ERROR'}] ${data.mensaje || 'Error al imprimir.'}`, 'error');
+            return;
+          }
+          showToast(`Ticket de prueba impreso (${data.bytes_longitud} bytes ESC/POS).`, 'success');
+        } catch {
+          showToast('No se pudo contactar al agente de impresión.', 'error');
+        }
+      }
+
+      async function openDrawer() {
+        try {
+          const res = await fetch('/api/cajon', { method: 'POST' });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(`[HTTP ${res.status}] ${data.mensaje || 'Cajón no disponible.'}`, 'error');
+            return;
+          }
+          showToast('Pulso de apertura de cajón enviado (ESC p).', 'success');
+        } catch {
+          showToast('Error al enviar pulso de cajón.', 'error');
+        }
+      }
+
+      function connectWebSocket() {
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${protocol}//${location.host}/ws`);
+
+        ws.addEventListener('open', () => {
+          el.wsBadge.innerHTML = '<span class="badge-dot"></span>WebSocket en línea';
+          el.wsBadge.className = 'badge badge-success';
+        });
+
+        ws.addEventListener('close', () => {
+          el.wsBadge.innerHTML = '<span class="badge-dot"></span>Reconectando…';
+          el.wsBadge.className = 'badge badge-warning';
+          setTimeout(connectWebSocket, 1800);
+        });
+
+        ws.addEventListener('message', (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.tipo === 'init') {
+              applyStatus(msg.estado);
+              state.history = Array.isArray(msg.historial) ? msg.historial : [];
+              state.selectedJobId = state.history[0]?.id || null;
+              renderHistory();
+              renderRulerAndActiveJob();
+            } else if (msg.tipo === 'estado') {
+              applyStatus(msg.estado);
+            } else if (msg.tipo === 'ticket' && msg.ticket) {
+              state.history.unshift(msg.ticket);
+              if (state.history.length > 20) state.history.length = 20;
+              state.selectedJobId = msg.ticket.id;
+              renderHistory();
+              renderRulerAndActiveJob();
+            } else if (msg.tipo === 'evento_hardware' && msg.evento) {
+              if (msg.evento.tipo === 'cajon_abierto') {
+                state.lastEvents.unshift(msg.evento);
+                if (state.lastEvents.length > 2) state.lastEvents.length = 2;
+                const activeJob = state.history.find((h) => h.id === state.selectedJobId);
+                renderEvents(activeJob ? activeJob.eventos : []);
+                showToast(msg.evento.detalle || 'Cajón de dinero abierto.', 'info');
+              }
+            }
+          } catch {
+            // Ignorar mensaje malformado
+          }
+        });
+      }
+
+      // Eventos UI
+      el.btn80.addEventListener('click', () => updateSimulator({ perfil_ancho: '80mm_42col', columnas: 42 }));
+      el.btn58.addEventListener('click', () => updateSimulator({ perfil_ancho: '58mm_32col', columnas: 32 }));
+
+      document.querySelectorAll('.fault-btn').forEach((btn) => {
+        btn.addEventListener('click', () => updateSimulator({ estado: btn.dataset.state }));
+      });
+
+      el.btnTestPrint.addEventListener('click', printSample);
+      el.btnDrawer.addEventListener('click', openDrawer);
+
+      el.btnToggleHex.addEventListener('click', () => {
+        state.showHex = !state.showHex;
+        el.hexBox.classList.toggle('visible', state.showHex);
+        el.btnToggleHex.classList.toggle('active', state.showHex);
+        el.btnToggleHex.textContent = state.showHex ? 'Ocultar bytes en Hex' : 'Ver bytes en Hex';
+      });
+
+      connectWebSocket();
+    })();
+  </script>
+</body>
+</html>
