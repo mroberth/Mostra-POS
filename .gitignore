@@ -18,6 +18,7 @@ backend/vendor/
 backend/.phpunit.result.cache
 backend/.phpunit.cache/
 backend/storage/logs/*.log
+backend/storage/logs/*.jsonl
 backend/storage/cache/*
 backend/storage/ratelimit/*
 backend/storage/backups/*

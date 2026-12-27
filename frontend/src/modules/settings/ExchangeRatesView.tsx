@@ -21,7 +21,7 @@ import {
 } from '../../shared/utils/localeVe';
 import { formatRateBCV } from '../../shared/utils/money';
 import { settingsApi } from './settingsApi';
-import type { ExchangeRateItem } from './types';
+import type { ExchangeRateItem, SupportedCurrencyCode } from './types';
 
 export interface ExchangeRatesViewProps {
   canUpdateRate: boolean;
@@ -93,6 +93,7 @@ export function ExchangeRatesView({
   const { showToast } = useToast();
   const isDesktop = useIsDesktopSm();
 
+  const [selectedCurrency, setSelectedCurrency] = useState<SupportedCurrencyCode>('USD');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeRate, setActiveRate] = useState<ExchangeRateItem | null>(null);
@@ -127,8 +128,13 @@ export function ExchangeRatesView({
       setError(null);
       try {
         const [activeRes, historyRes] = await Promise.all([
-          settingsApi.getActiveRate(controller.signal),
-          settingsApi.listRatesHistoryPaged(HISTORY_PAGE_SIZE, 0, controller.signal),
+          settingsApi.getActiveRate(controller.signal, selectedCurrency),
+          settingsApi.listRatesHistoryPaged(
+            HISTORY_PAGE_SIZE,
+            0,
+            controller.signal,
+            selectedCurrency,
+          ),
         ]);
         if (controller.signal.aborted || abortRef.current !== controller) return;
         setActiveRate(activeRes.data);
@@ -154,7 +160,7 @@ export function ExchangeRatesView({
         }
       }
     },
-    [],
+    [selectedCurrency],
   );
 
   useEffect(() => {
@@ -167,7 +173,12 @@ export function ExchangeRatesView({
   const handleLoadMore = async () => {
     setLoadingMore(true);
     try {
-      const res = await settingsApi.listRatesHistoryPaged(HISTORY_PAGE_SIZE, history.length);
+      const res = await settingsApi.listRatesHistoryPaged(
+        HISTORY_PAGE_SIZE,
+        history.length,
+        undefined,
+        selectedCurrency,
+      );
       setHistory((prev) => [...prev, ...res.data.items]);
       setHistoryTotal(res.data.total);
     } catch (err) {
@@ -186,7 +197,7 @@ export function ExchangeRatesView({
     if (value.trim() === '') {
       return {
         normalized: null,
-        error: 'Ingresa la tasa oficial en bolívares por 1 USD.',
+        error: `Ingresa la tasa oficial en bolívares por 1 ${selectedCurrency}.`,
       };
     }
     const normalized = parseFlexibleDecimalInput(value, 4);
@@ -209,15 +220,17 @@ export function ExchangeRatesView({
     setSavingManual(true);
     setDateError(null);
     try {
-      const response = await settingsApi.registerManualRate(normalized, date);
+      const response = await settingsApi.registerManualRate(normalized, date, selectedCurrency);
       const saved = response.data;
       setPendingManualConfirm(null);
       setManualRate('');
       setRateError(null);
       if (saved.activo) {
         setActiveRate(saved);
-        onRateChanged(saved);
-        showToast('Tasa BCV registrada y vigente', 'success');
+        if (saved.codigo_moneda === 'USD') {
+          onRateChanged(saved);
+        }
+        showToast(`Tasa ${selectedCurrency} registrada y vigente`, 'success');
       } else if (saved.programada) {
         showToast(
           `Tasa programada para el ${formatDateVE(saved.fecha_vigencia)}. La tasa actual sigue vigente.`,
@@ -274,15 +287,24 @@ export function ExchangeRatesView({
   const handleSyncBcv = async () => {
     setSyncingBcv(true);
     try {
-      const response = await settingsApi.syncFromBcv();
+      const response = await settingsApi.syncFromBcv(selectedCurrency);
       const saved = response.data;
-      if (saved.activo) {
+      const sourceLabel =
+        saved.fuente_api === 'dolarapi' ? 'DolarApi (oficial BCV)' : 'portal BCV';
+      if (saved.sin_cambios) {
+        showToast(
+          `La tasa ${selectedCurrency} del ${formatDateVE(saved.fecha_vigencia)} (${formatRateBCV(saved.tasa_ves)}) ya estaba registrada. Sin cambios.`,
+          'info',
+        );
+      } else if (saved.activo) {
         setActiveRate(saved);
-        onRateChanged(saved);
-        showToast('Tasa sincronizada desde el BCV', 'success');
+        if (saved.codigo_moneda === 'USD') {
+          onRateChanged(saved);
+        }
+        showToast(`Tasa ${selectedCurrency} sincronizada desde ${sourceLabel}`, 'success');
       } else if (saved.programada) {
         showToast(
-          `El BCV publicó la tasa del ${formatDateVE(saved.fecha_vigencia)} (${formatRateBCV(saved.tasa_ves)}). Se mantiene la tasa vigente hasta esa fecha.`,
+          `Se publicó la tasa ${selectedCurrency} del ${formatDateVE(saved.fecha_vigencia)} (${formatRateBCV(saved.tasa_ves)}) desde ${sourceLabel}. Se mantiene la vigente hasta esa fecha.`,
           'info',
         );
       } else {
@@ -293,7 +315,7 @@ export function ExchangeRatesView({
       showToast(
         err instanceof ApiClientError
           ? err.message
-          : 'No hay acceso al BCV. Registra la tasa manualmente.',
+          : `No hay acceso a las fuentes de tasa ${selectedCurrency}. Registra la tasa manualmente.`,
         'warning',
       );
     } finally {
@@ -320,8 +342,19 @@ export function ExchangeRatesView({
     <div className="flex flex-col gap-5">
       <div data-tour="rates-header">
         <ScreenHeader
-          title="Tasa de cambio BCV"
-          subtitle="Registro de tasas USD a bolívares que no modifica ventas anteriores, con respaldo manual sin conexión."
+          title="Tasas de cambio BCV"
+          subtitle="Sincronización automática vía DolarApi con respaldo directo del BCV y carga manual offline. Las ventas anteriores conservan su tasa histórica."
+          subTabs={[
+            { id: 'USD', label: 'Dólar (USD)' },
+            { id: 'EUR', label: 'Euro (EUR)' },
+          ]}
+          activeSubTab={selectedCurrency}
+          onSelectSubTab={(id) => {
+            setManualRate('');
+            setRateError(null);
+            setDateError(null);
+            setSelectedCurrency(id === 'EUR' ? 'EUR' : 'USD');
+          }}
         action={
           canUpdateRate ? (
             <Button
@@ -334,7 +367,7 @@ export function ExchangeRatesView({
                 <RefreshIcon size={16} className={syncingBcv ? 'animate-spin' : ''} />
               }
             >
-              Sincronizar desde BCV
+              {`Sincronizar ${selectedCurrency}`}
             </Button>
           ) : undefined
         }
@@ -399,12 +432,12 @@ export function ExchangeRatesView({
 
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <MetricCard
-              label="Tasa BCV vigente"
+              label={`Tasa ${selectedCurrency} vigente`}
               accent
               value={activeRate ? formatRateBCV(activeRate.tasa_ves) : 'Sin definir'}
               caption={
                 activeRate
-                  ? 'Equivalente por 1,00 USD'
+                  ? `Equivalente por 1,00 ${selectedCurrency}`
                   : 'Registra una tasa para mostrar precios en bolívares'
               }
               badge={

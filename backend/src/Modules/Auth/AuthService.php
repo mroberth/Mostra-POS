@@ -227,8 +227,15 @@ final class AuthService
         } elseif (mb_strlen($password) > 128) {
             $errors['clave'] = 'La clave no puede exceder 128 caracteres.';
         }
-        if ($roleId <= 0 || $this->authRepo->findRoleById($roleId) === null) {
+        $targetRole = $roleId > 0 ? $this->authRepo->findRoleById($roleId) : null;
+        if ($targetRole === null) {
             $errors['rol_id'] = 'Selecciona un rol valido.';
+        } elseif ((string) ($targetRole['codigo'] ?? '') === 'soporte') {
+            throw new DomainException(
+                'El usuario soporte solo puede crearse mediante el script CLI backend/bin/support_user.php.',
+                403,
+                'SUPPORT_CLI_ONLY',
+            );
         }
 
         if ($errors !== []) {
@@ -280,6 +287,13 @@ final class AuthService
             if ($existing === null) {
                 throw new NotFoundException('Usuario no encontrado.');
             }
+            if ((string) ($existing['rol_codigo'] ?? '') === 'soporte') {
+                throw new DomainException(
+                    'El usuario soporte solo puede gestionarse mediante el script CLI backend/bin/support_user.php.',
+                    403,
+                    'SUPPORT_CLI_ONLY',
+                );
+            }
 
             $fullName = trim((string) ($payload['nombre_completo'] ?? $existing['nombre_completo']));
             $roleId = (int) ($payload['rol_id'] ?? $existing['rol_id']);
@@ -314,6 +328,13 @@ final class AuthService
             }
 
             $targetRoleCode = (string) ($targetRole['codigo'] ?? '');
+            if ($targetRoleCode === 'soporte') {
+                throw new DomainException(
+                    'El rol soporte no puede asignarse desde la API web. Usa backend/bin/support_user.php.',
+                    403,
+                    'SUPPORT_CLI_ONLY',
+                );
+            }
             $wasActiveAdmin = (bool) $existing['activo'] && (string) $existing['rol_codigo'] === 'admin';
             $staysActiveAdmin = $active && $targetRoleCode === 'admin';
 

@@ -1,3 +1,5 @@
+import { reportClientError } from '../diagnostics/errorReporter';
+
 export interface ApiSuccessResponse<T> {
   ok: true;
   data: T;
@@ -161,6 +163,32 @@ async function executeFetch<T>(
     }
 
     if (!response.ok || !parsed || !parsed.ok) {
+      const errCode = parsed && !parsed.ok ? parsed.error.code : 'HTTP_ERROR';
+      const errMessage =
+        parsed && !parsed.ok
+          ? parsed.error.message
+          : 'No fue posible completar la solicitud. Intenta de nuevo en unos segundos.';
+
+      // DIA-03: Reportar errores HTTP 4xx/5xx silenciosamente (sin bucles ni 401 esperados de login/sesion)
+      const isExpectedAuthRejection =
+        response.status === 401 &&
+        (normalizedPath === '/api/auth/login' || normalizedPath === '/api/auth/me');
+      if (
+        response.status >= 400 &&
+        normalizedPath !== '/api/sistema/errores-cliente' &&
+        !isExpectedAuthRejection
+      ) {
+        reportClientError({
+          origen: 'frontend',
+          severidad: response.status >= 500 ? 'critico' : 'advertencia',
+          codigo_error: errCode,
+          mensaje: errMessage,
+          metodo_http: method,
+          ruta: normalizedPath,
+          estado_http: response.status,
+        });
+      }
+
       if (parsed && !parsed.ok) {
         throw new ApiClientError(
           parsed.error.message,
@@ -185,6 +213,15 @@ async function executeFetch<T>(
 
     if (error instanceof DOMException && error.name === 'AbortError') {
       if (timedOut) {
+        reportClientError({
+          origen: 'frontend',
+          severidad: 'error',
+          codigo_error: 'NETWORK_TIMEOUT',
+          mensaje: 'Tiempo de espera agotado al conectar con el servidor LAN.',
+          metodo_http: method,
+          ruta: normalizedPath,
+          estado_http: 0,
+        });
         throw new ApiClientError(
           'Se agotó el tiempo de espera al conectar con el servidor del negocio.',
           0,
@@ -196,6 +233,17 @@ async function executeFetch<T>(
 
     if (callerSignal?.aborted) {
       throw new ApiClientError('Solicitud cancelada.', 0, 'REQUEST_ABORTED');
+    }
+
+    if (normalizedPath !== '/api/sistema/errores-cliente' && normalizedPath !== '/api/health') {
+      reportClientError({
+        origen: 'frontend',
+        severidad: 'error',
+        codigo_error: 'NETWORK_UNREACHABLE',
+        mensaje: 'Sin conexión con el servidor LAN.',
+        metodo_http: method,
+        ruta: normalizedPath,
+      });
     }
 
     throw new ApiClientError(

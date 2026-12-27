@@ -5,6 +5,7 @@ import type {
   ExchangeRateItem,
   ExchangeRatePagedResponse,
   SettingsResponse,
+  SupportedCurrencyCode,
   TaxItem,
   UserTerminalPreferences,
 } from './types';
@@ -66,25 +67,47 @@ export const settingsApi = {
     },
   ) => apiClient.put<TaxItem>(`/api/impuestos/${id}`, payload),
 
-  getActiveRate: (signal?: AbortSignal) =>
-    apiClient.get<ExchangeRateItem | null>('/api/tasas-cambio/vigente', { signal }),
+  getActiveRate: (signal?: AbortSignal, moneda: SupportedCurrencyCode = 'USD') =>
+    apiClient.get<ExchangeRateItem | null>(
+      `/api/tasas-cambio/vigente?moneda=${encodeURIComponent(moneda)}`,
+      { signal },
+    ),
 
-  listRatesHistory: (limit = 30, offset = 0, signal?: AbortSignal) =>
+  listRatesHistory: (
+    limit = 30,
+    offset = 0,
+    signal?: AbortSignal,
+    moneda: SupportedCurrencyCode = 'USD',
+  ) =>
     apiClient.get<ExchangeRateItem[]>(
-      `/api/tasas-cambio?limite=${limit}&desplazamiento=${offset}`,
+      `/api/tasas-cambio?moneda=${encodeURIComponent(moneda)}&limite=${limit}&desplazamiento=${offset}`,
       { signal },
     ),
 
-  listRatesHistoryPaged: (limit = 20, offset = 0, signal?: AbortSignal) =>
+  listRatesHistoryPaged: (
+    limit = 20,
+    offset = 0,
+    signal?: AbortSignal,
+    moneda: SupportedCurrencyCode = 'USD',
+  ) =>
     apiClient.get<ExchangeRatePagedResponse>(
-      `/api/tasas-cambio?paginado=1&limite=${limit}&desplazamiento=${offset}`,
+      `/api/tasas-cambio?paginado=1&moneda=${encodeURIComponent(moneda)}&limite=${limit}&desplazamiento=${offset}`,
       { signal },
     ),
 
-  registerManualRate: (tasa_ves: string, fecha_vigencia: string) =>
-    apiClient.post<ExchangeRateItem>('/api/tasas-cambio', { tasa_ves, fecha_vigencia }),
+  registerManualRate: (
+    tasa_ves: string,
+    fecha_vigencia: string,
+    codigo_moneda: SupportedCurrencyCode = 'USD',
+  ) =>
+    apiClient.post<ExchangeRateItem>('/api/tasas-cambio', {
+      codigo_moneda,
+      tasa_ves,
+      fecha_vigencia,
+    }),
 
-  syncFromBcv: () => apiClient.post<ExchangeRateItem>('/api/tasas-cambio/sincronizar-bcv'),
+  syncFromBcv: (codigo_moneda: SupportedCurrencyCode = 'USD') =>
+    apiClient.post<ExchangeRateItem>('/api/tasas-cambio/sincronizar-bcv', { codigo_moneda }),
 
   getBackupStatus: (signal?: AbortSignal) =>
     apiClient.get<BackupStatus>('/api/configuraciones/respaldos/estado', { signal }),

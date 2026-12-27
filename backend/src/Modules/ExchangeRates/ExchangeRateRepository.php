@@ -132,6 +132,46 @@ SQL);
     }
 
     /**
+     * Busca la tasa activa exacta para una moneda y fecha de vigencia (util para evitar duplicados al sincronizar).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findActiveByCurrencyAndDate(string $currencyCode, string $effectiveDate): ?array
+    {
+        $today = (new DateTimeImmutable('today'))->format('Y-m-d');
+        try {
+            $stmt = $this->pdo->prepare(<<<'SQL'
+SELECT
+    tc.id,
+    tc.codigo_moneda,
+    tc.tasa_ves,
+    tc.origen,
+    tc.fecha_vigencia,
+    tc.activo,
+    tc.creado_por,
+    tc.creado_en,
+    u.nombre_completo AS creado_por_nombre
+FROM tasas_cambio tc
+LEFT JOIN usuarios u ON u.id = tc.creado_por
+WHERE tc.codigo_moneda = :codigo_moneda
+  AND tc.fecha_vigencia = :fecha_vigencia
+  AND tc.activo = 1
+ORDER BY tc.id DESC
+LIMIT 1
+SQL);
+            $stmt->execute([
+                ':codigo_moneda' => $currencyCode,
+                ':fecha_vigencia' => $effectiveDate,
+            ]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            return $row !== false ? self::hydrate($row, $today) : null;
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error consultando tasa activa por fecha.', previous: $e);
+        }
+    }
+
+    /**
      * Desactiva solo tasas activas con fecha_vigencia <= $effectiveDate (o exacta si es futura),
      * preservando intactas las tasas programadas futuras.
      */

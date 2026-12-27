@@ -1,3 +1,5 @@
+import { reportClientError } from '../diagnostics/errorReporter';
+
 /**
  * Adaptador desacoplado de impresion para Mostra (Adapter Pattern).
  * Ningun componente visual debe invocar hardware directamente.
@@ -126,6 +128,16 @@ export class LocalAgentPrintAdapter implements PrintAdapter {
       });
 
       if (!response.ok) {
+        reportClientError({
+          origen: 'periferico',
+          severidad: 'error',
+          modulo: 'print_agent',
+          codigo_error: 'PRINT_AGENT_HTTP_ERROR',
+          mensaje: `Agente de impresión devolvió HTTP ${response.status}.`,
+          metodo_http: 'POST',
+          ruta: '/print',
+          estado_http: response.status,
+        });
         return {
           state: 'offline',
           mode: this.mode,
@@ -141,6 +153,15 @@ export class LocalAgentPrintAdapter implements PrintAdapter {
         message: 'Impresora lista.',
       };
     } catch {
+      reportClientError({
+        origen: 'periferico',
+        severidad: 'advertencia',
+        modulo: 'print_agent',
+        codigo_error: 'PRINT_AGENT_UNREACHABLE',
+        mensaje: 'No se pudo contactar al agente de impresión local.',
+        metodo_http: 'POST',
+        ruta: '/print',
+      });
       return {
         state: 'offline',
         mode: this.mode,
@@ -170,6 +191,16 @@ export class LocalAgentPrintAdapter implements PrintAdapter {
       });
 
       if (!response.ok) {
+        reportClientError({
+          origen: 'periferico',
+          severidad: 'error',
+          modulo: 'print_agent',
+          codigo_error: 'PRINT_AGENT_HTTP_ERROR',
+          mensaje: `Agente de impresión devolvió HTTP ${response.status}.`,
+          metodo_http: 'POST',
+          ruta: '/print',
+          estado_http: response.status,
+        });
         return {
           printed: false,
           recoverable: true,
@@ -192,6 +223,15 @@ export class LocalAgentPrintAdapter implements PrintAdapter {
         fiscalPrinterSerial: data.fiscal_printer_serial,
       };
     } catch {
+      reportClientError({
+        origen: 'periferico',
+        severidad: 'advertencia',
+        modulo: 'print_agent',
+        codigo_error: 'PRINT_AGENT_UNREACHABLE',
+        mensaje: 'No se pudo contactar al agente de impresión local.',
+        metodo_http: 'POST',
+        ruta: '/print',
+      });
       return {
         printed: false,
         recoverable: true,

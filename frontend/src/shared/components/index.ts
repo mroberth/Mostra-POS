@@ -4,6 +4,7 @@ export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '.
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog';
 export { DataCard, type DataCardField, type DataCardProps } from './DataCard';
 export { DialogShell, type DialogShellProps } from './DialogShell';
+export { ErrorBoundary } from './ErrorBoundary';
 export {
   InputField,
   SelectField,
@@ -13,6 +14,7 @@ export {
 } from './FormFields';
 export { FormModal, type FormModalProps } from './FormModal';
 export {
+  ActivityIcon,
   AlertCircleIcon,
   AlertTriangleIcon,
   BanIcon,
@@ -21,6 +23,7 @@ export {
   CheckCircleIcon,
   ClockIcon,
   CompassIcon,
+  CopyIcon,
   DollarSignIcon,
   DownloadIcon,
   EditIcon,

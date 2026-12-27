@@ -35,7 +35,23 @@ final class AuthMiddleware implements MiddlewareInterface
             throw AuthException::unauthorized('Usuario inactivo o no encontrado.');
         }
 
+        // Aislamiento estricto fail-closed del rol tecnico 'soporte' (DIA-01):
+        // solo puede acceder a /api/auth/me y /api/sistema/*; cero acceso comercial.
+        $roleCode = (string) ($user['rol_codigo'] ?? '');
+        if ($roleCode === 'soporte' && !self::isAllowedForSupportRole($request->path())) {
+            throw AuthException::forbidden(
+                'El rol soporte esta aislado y solo puede acceder al modulo de diagnostico.',
+            );
+        }
+
         $request->setUser($user);
         $next($request);
+    }
+
+    public static function isAllowedForSupportRole(string $path): bool
+    {
+        return $path === '/api/auth/me'
+            || $path === '/api/sistema'
+            || str_starts_with($path, '/api/sistema/');
     }
 }

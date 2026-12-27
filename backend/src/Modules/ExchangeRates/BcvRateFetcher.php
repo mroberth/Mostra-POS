@@ -5,38 +5,210 @@ declare(strict_types=1);
 namespace PosCore\Modules\ExchangeRates;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
 use PosCore\Core\Exceptions\DomainException;
 use PosCore\Core\Money\Decimal;
 
 /**
- * Cliente liviano para consulta automatica de tasa oficial USD/VES del BCV.
- * Disenado con timeout corto y fallo controlado para no afectar operacion offline en LAN.
+ * Cliente para consulta automatica de tasas oficiales (USD / EUR) en Venezuela:
+ * - Fuente principal: DolarApi Venezuela (https://ve.dolarapi.com/v1, JSON abierto sobre CDN).
+ * - Respaldo automatico: portal oficial del BCV (https://www.bcv.org.ve/).
+ * Mantiene verificacion TLS estricta y fallo controlado para operacion offline en LAN.
  */
 final class BcvRateFetcher
 {
-    private const string BCV_URL = 'https://www.bcv.org.ve/';
+    public const string DOLARAPI_BASE_URL = 'https://ve.dolarapi.com/v1';
+    public const string BCV_URL = 'https://www.bcv.org.ve/';
+
+    /** @var array<string, string> */
+    private const array DOLARAPI_PATHS = [
+        'USD' => '/dolares/oficial',
+        'EUR' => '/euros/oficial',
+    ];
 
     /**
-     * @return array{tasa_ves: string, fecha_vigencia: string}
+     * @param (callable(string): array{body: string|false, http_code: int, error: string})|null $httpClient
+     */
+    public function __construct(
+        private readonly mixed $httpClient = null,
+    ) {}
+
+    /**
+     * @return array{codigo_moneda: string, tasa_ves: string, fecha_vigencia: string, fuente_api: string}
      */
     public function fetchOfficialUsdRate(): array
     {
-        if (!function_exists('curl_init')) {
-            throw new DomainException(
-                message: 'La extension cURL no esta disponible para consultar el BCV. Registra la tasa manualmente.',
-                httpStatus: 503,
-                errorCode: 'BCV_FETCH_UNAVAILABLE',
-            );
+        return $this->fetchOfficialRate('USD');
+    }
+
+    /**
+     * Consulta la tasa oficial (USD o EUR): DolarApi como principal, BCV directo como respaldo.
+     *
+     * @return array{codigo_moneda: string, tasa_ves: string, fecha_vigencia: string, fuente_api: string}
+     */
+    public function fetchOfficialRate(string $currencyCode = 'USD'): array
+    {
+        $currency = strtoupper(trim($currencyCode));
+        if (!isset(self::DOLARAPI_PATHS[$currency])) {
+            throw new InvalidArgumentException(sprintf('Moneda no soportada para sincronizacion: %s.', $currency));
         }
 
-        $ch = curl_init(self::BCV_URL);
+        // 1. Fuente principal: DolarApi Venezuela
+        $dolarApiUrl = self::DOLARAPI_BASE_URL . self::DOLARAPI_PATHS[$currency];
+        $dolarApiError = null;
+
+        $primary = $this->httpGet($dolarApiUrl, 'application/json');
+        $dolarApiHttpCode = $primary['http_code'];
+        if (is_string($primary['body']) && $primary['body'] !== '' && $primary['http_code'] >= 200 && $primary['http_code'] < 400) {
+            $parsed = self::parseDolarApiJson($primary['body'], $currency);
+            if ($parsed !== null) {
+                return [
+                    'codigo_moneda' => $currency,
+                    'tasa_ves' => $parsed['tasa_ves'],
+                    'fecha_vigencia' => $parsed['fecha_vigencia'],
+                    'fuente_api' => 'dolarapi',
+                ];
+            }
+            $dolarApiError = 'Respuesta JSON inesperada de DolarApi.';
+        } else {
+            $dolarApiError = $primary['error'] !== ''
+                ? $primary['error']
+                : sprintf('HTTP %d desde DolarApi.', $primary['http_code']);
+        }
+
+        // 2. Respaldo automatico: portal oficial del BCV
+        $fallback = $this->httpGet(self::BCV_URL, 'text/html');
+        if (is_string($fallback['body']) && $fallback['body'] !== '' && $fallback['http_code'] >= 200 && $fallback['http_code'] < 400) {
+            $parsedRate = $currency === 'EUR'
+                ? self::parseEuroRateFromBcvHtml($fallback['body'])
+                : self::parseUsdRateFromBcvHtml($fallback['body']);
+            if ($parsedRate !== null) {
+                $effectiveDate = self::parseFechaValorFromBcvHtml($fallback['body'])
+                    ?? (new DateTimeImmutable('today'))->format('Y-m-d');
+                return [
+                    'codigo_moneda' => $currency,
+                    'tasa_ves' => $parsedRate,
+                    'fecha_vigencia' => $effectiveDate,
+                    'fuente_api' => 'bcv_directo',
+                ];
+            }
+            $bcvError = 'El HTML del BCV no pudo interpretarse.';
+        } else {
+            $bcvError = $fallback['error'] !== ''
+                ? $fallback['error']
+                : sprintf('HTTP %d desde BCV.', $fallback['http_code']);
+        }
+
+        throw new DomainException(
+            message: sprintf(
+                'No hay acceso a las fuentes automaticas de tasa %s en este momento. Puedes continuar operando registrando la tasa manualmente.',
+                $currency,
+            ),
+            httpStatus: 503,
+            errorCode: 'BCV_FETCH_UNAVAILABLE',
+            details: [
+                'moneda' => $currency,
+                'dolarapi_http_code' => $dolarApiHttpCode,
+                'dolarapi_error' => $dolarApiError,
+                'bcv_http_code' => $fallback['http_code'],
+                'bcv_error' => $bcvError,
+            ],
+        );
+    }
+
+    /**
+     * Parsea el JSON oficial de DolarApi Venezuela preservando precision decimal exacta (sin float).
+     *
+     * @return array{tasa_ves: string, fecha_vigencia: string}|null
+     */
+    public static function parseDolarApiJson(string $json, string $expectedCurrency = 'USD'): ?array
+    {
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded)) {
+            return null;
+        }
+
+        $expected = strtoupper(trim($expectedCurrency));
+        if (isset($decoded['moneda']) && is_string($decoded['moneda'])) {
+            $actual = strtoupper(trim($decoded['moneda']));
+            if ($actual !== '' && $actual !== $expected) {
+                return null;
+            }
+        }
+
+        // Extraer el token numerico crudo de "promedio" para evitar imprecision de punto flotante
+        $rawPromedio = null;
+        if (preg_match('/"promedio"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?/', $json, $m) === 1) {
+            $rawPromedio = $m[1];
+        } elseif (isset($decoded['promedio']) && is_string($decoded['promedio'])) {
+            $rawPromedio = trim($decoded['promedio']);
+        } elseif (isset($decoded['promedio']) && (is_int($decoded['promedio']) || is_float($decoded['promedio']))) {
+            $rawPromedio = sprintf('%.8F', (float) $decoded['promedio']);
+        }
+
+        if ($rawPromedio === null) {
+            return null;
+        }
+
+        $normalized = self::normalizeVenezuelanRateString($rawPromedio);
+        if ($normalized === null) {
+            return null;
+        }
+
+        $effectiveDate = self::parseDolarApiDate(
+            isset($decoded['fechaActualizacion']) && is_string($decoded['fechaActualizacion'])
+                ? $decoded['fechaActualizacion']
+                : null,
+        );
+
+        return [
+            'tasa_ves' => $normalized,
+            'fecha_vigencia' => $effectiveDate,
+        ];
+    }
+
+    private static function parseDolarApiDate(?string $rawDate): string
+    {
+        $tz = new DateTimeZone('America/Caracas');
+        $today = (new DateTimeImmutable('today', $tz))->format('Y-m-d');
+        if ($rawDate === null || trim($rawDate) === '') {
+            return $today;
+        }
+
+        try {
+            $dt = new DateTimeImmutable(trim($rawDate));
+            return $dt->setTimezone($tz)->format('Y-m-d');
+        } catch (\Throwable) {
+            return $today;
+        }
+    }
+
+    /**
+     * @return array{body: string|false, http_code: int, error: string}
+     */
+    private function httpGet(string $url, string $accept): array
+    {
+        if (is_callable($this->httpClient)) {
+            /** @var array{body: string|false, http_code: int, error: string} */
+            return ($this->httpClient)($url);
+        }
+
+        if (!function_exists('curl_init')) {
+            return [
+                'body' => false,
+                'http_code' => 0,
+                'error' => 'La extension cURL no esta disponible.',
+            ];
+        }
+
+        $ch = curl_init($url);
         if ($ch === false) {
-            throw new DomainException(
-                message: 'No fue posible inicializar la consulta al BCV. Registra la tasa manualmente.',
-                httpStatus: 503,
-                errorCode: 'BCV_FETCH_UNAVAILABLE',
-            );
+            return [
+                'body' => false,
+                'http_code' => 0,
+                'error' => 'No fue posible inicializar cURL.',
+            ];
         }
 
         curl_setopt_array($ch, [
@@ -47,39 +219,20 @@ final class BcvRateFetcher
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_CONNECTTIMEOUT => 4,
             CURLOPT_TIMEOUT => 6,
-            CURLOPT_USERAGENT => 'Mostra/1.0 (LAN BCV Sync)',
-            // Mantener verificacion TLS estricta; si el host Linux no incluye la cadena intermedia del BCV, instalarla en el trust store del sistema.
+            CURLOPT_HTTPHEADER => ["Accept: {$accept}"],
+            CURLOPT_USERAGENT => 'Mostra/1.0 (LAN Exchange Sync)',
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
         ]);
 
-        $html = curl_exec($ch);
+        $body = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
-
-        if (!is_string($html) || $html === '' || $httpCode >= 400) {
-            throw new DomainException(
-                message: 'No hay acceso al portal del BCV en este momento. Puedes continuar operando registrando la tasa manualmente.',
-                httpStatus: 503,
-                errorCode: 'BCV_FETCH_UNAVAILABLE',
-                details: ['http_code' => $httpCode, 'transport_error' => $curlErr !== '' ? $curlErr : null],
-            );
-        }
-
-        $parsedRate = self::parseUsdRateFromBcvHtml($html);
-        if ($parsedRate === null) {
-            throw new DomainException(
-                message: 'El formato publicado por el BCV no pudo interpretarse automaticamente. Registra la tasa manualmente.',
-                httpStatus: 502,
-                errorCode: 'BCV_PARSE_FAILED',
-            );
-        }
-
-        $effectiveDate = self::parseFechaValorFromBcvHtml($html) ?? (new DateTimeImmutable('today'))->format('Y-m-d');
+        $error = curl_error($ch);
 
         return [
-            'tasa_ves' => $parsedRate,
-            'fecha_vigencia' => $effectiveDate,
+            'body' => is_string($body) ? $body : false,
+            'http_code' => $httpCode,
+            'error' => $error,
         ];
     }
 
@@ -133,6 +286,18 @@ final class BcvRateFetcher
     public static function parseUsdRateFromBcvHtml(string $html): ?string
     {
         if (preg_match('/id=["\']dolar["\'][\s\S]{0,1200}?<strong>\s*([0-9.,]+)\s*<\/strong>/i', $html, $matches) !== 1) {
+            return null;
+        }
+
+        return self::normalizeVenezuelanRateString($matches[1]);
+    }
+
+    /**
+     * Extrae y normaliza la tasa EUR desde el bloque id="euro" del HTML oficial del BCV.
+     */
+    public static function parseEuroRateFromBcvHtml(string $html): ?string
+    {
+        if (preg_match('/id=["\']euro["\'][\s\S]{0,1200}?<strong>\s*([0-9.,]+)\s*<\/strong>/i', $html, $matches) !== 1) {
             return null;
         }
 

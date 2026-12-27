@@ -4,7 +4,10 @@ import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/jetbrains-mono';
 import './index.css';
 import { App } from './App';
-import { ToastProvider } from './shared/components';
+import { ErrorBoundary, ToastProvider } from './shared/components';
+import { installGlobalErrorHandlers } from './shared/diagnostics/errorReporter';
+
+installGlobalErrorHandlers();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -13,8 +16,10 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <ToastProvider>
-      <App />
-    </ToastProvider>
+    <ErrorBoundary>
+      <ToastProvider>
+        <App />
+      </ToastProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

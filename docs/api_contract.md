@@ -49,13 +49,13 @@ Referencia viva de los endpoints implementados en `backend/public/index.php`.
 | `POST` | `/api/impuestos` | `configuraciones.gestionar` | Crea nueva alícuota de IVA en `impuestos`. |
 | `PUT` | `/api/impuestos/{id}` | `configuraciones.gestionar` | Actualiza alícuota de IVA y bandera `por_defecto`. |
 
-### 3.3. `ExchangeRates` (Tasa BCV Inmutable)
+### 3.3. `ExchangeRates` (Tasas Oficiales BCV — `USD` y `EUR`, inmutables)
 | Método | Ruta | Auth / Permiso | Descripción |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/tasas-cambio/vigente` | Autenticado | Devuelve la tasa USD/VES vigente (`activo = 1`) o `null`. |
-| `GET` | `/api/tasas-cambio` | Autenticado | Historial inmutable (`?limite=30`, máx. 200). |
-| `POST` | `/api/tasas-cambio` | `tasas_cambio.actualizar` | Registra nueva tasa manual `{ tasa_ves, fecha_vigencia }` desactivando la anterior en transacción PDO; audita `tasa.actualizar`. |
-| `POST` | `/api/tasas-cambio/sincronizar-bcv` | `tasas_cambio.actualizar` | Consulta el portal oficial del BCV (timeout corto); si no hay Internet devuelve `503 BCV_FETCH_UNAVAILABLE` sin bloquear operación manual. |
+| `GET` | `/api/tasas-cambio/vigente` | Autenticado | Devuelve la tasa vigente (`activo = 1`) para `?moneda=USD\|EUR` (defecto `USD`) o `null`. Incluye `horas_sin_actualizar`, `umbral_alerta_horas` y `esta_vencida`. |
+| `GET` | `/api/tasas-cambio` | Autenticado | Historial inmutable por `?moneda=USD\|EUR` (`?limite=30`, máx. 200, `?paginado=1`). |
+| `POST` | `/api/tasas-cambio` | `tasas_cambio.actualizar` | Registra nueva tasa manual `{ codigo_moneda?: 'USD'\|'EUR', tasa_ves, fecha_vigencia }` sin pisar la otra moneda ni ventas anteriores; audita `tasa.actualizar`. |
+| `POST` | `/api/tasas-cambio/sincronizar-bcv` | `tasas_cambio.actualizar` + *rate limit* (`3`/ráfaga, recarga ~30s) | Sincroniza tasa oficial `{ codigo_moneda?: 'USD'\|'EUR' }`: **DolarApi Venezuela** (`https://ve.dolarapi.com/v1/dolares/oficial` o `/euros/oficial`) como fuente principal y `bcv.org.ve` como respaldo automático. Deduplica si ya existe la misma moneda/fecha/tasa (`200`, `sin_cambios: true`); si es nueva responde `201`. Incluye `fuente_api` (`dolarapi` o `bcv_directo`); si ambas fallan responde `503 BCV_FETCH_UNAVAILABLE`. |
 
 ### 3.4. `Catalog` (Categorías, Productos, Búsqueda Rápida e Imágenes WebP)
 | Método | Ruta | Auth / Permiso | Descripción |
@@ -252,5 +252,20 @@ Normativa de referencia: **SNAT/2024/000102** (Imprenta Digital), **SNAT/2026/00
 
 ---
 
-## 10. Próximos Bloques
-Ver [`ROADMAP.md`](../ROADMAP.md): **Fase 9** (Migración uniCenta oPOS) y **Fase 10** (Chatbot guiado).
+## 10. Fase 11 — Diagnóstico y Observabilidad del Desarrollador (`DIA-01` a `DIA-05`)
+
+> **Aislamiento estricto:** el rol `soporte` posee únicamente el permiso `sistema.diagnosticar`, permanece desactivado por defecto y se crea/activa/desactiva/rota clave **exclusivamente** vía CLI (`php backend/bin/support_user.php`). `AuthMiddleware` bloquea cualquier endpoint comercial para `soporte` y `AuthService` bloquea la creación o edición de cuentas `soporte` por HTTP (`403 SUPPORT_CLI_ONLY`).
+
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/sistema/errores-cliente` | Público (auth opcional + *rate limit*) | Ingesta silenciosa y sanitizada de errores `frontend` / `periferico` (`ErrorBoundary`, `window.onerror`, `unhandledrejection`, HTTP `4xx`/`5xx`, `print-agent`). Impide *spoofing* de `origen`. |
+| `GET` | `/api/sistema/diagnostico/resumen` | Rol `soporte` + `sistema.diagnosticar` | Métricas de estabilidad (24h/7d, top 5 módulos/rutas, `5xx` vs `4xx`), disco, extensiones PHP, migraciones pendientes, respaldo, cola fiscal, `print-agent` y *tail* sanitizado de `error.log`. |
+| `GET` | `/api/sistema/diagnostico/errores` | Rol `soporte` + `sistema.diagnosticar` | Lista paginada de `registros_errores` agrupados por `huella_hash` con filtros (`estado`, `origen`, `severidad`, `modulo`, `q`). |
+| `GET` | `/api/sistema/diagnostico/errores/{id}` | Rol `soporte` + `sistema.diagnosticar` | Detalle técnico completo (traza y contexto sanitizados). |
+| `PATCH` | `/api/sistema/diagnostico/errores/{id}/estado` | Rol `soporte` + `sistema.diagnosticar` | Cambia estado (`abierto`, `resuelto`, `ignorado`) con nota técnica opcional. |
+| `GET` | `/api/sistema/diagnostico/logs-jsonl` | Rol `soporte` + `sistema.diagnosticar` | Lee archivos diarios `backend/storage/logs/errores-YYYY-MM-DD.jsonl` (operativo incluso si MariaDB está caída). |
+| `POST` | `/api/sistema/diagnostico/self-test` | Rol `soporte` + `sistema.diagnosticar` | Ejecuta verificaciones de salud 100% de solo lectura (MariaDB, extensiones, directorios, disco, migraciones, respaldo, `print-agent`, higiene `.env`). |
+| `POST` | `/api/sistema/diagnostico/reporte-ia` | Rol `soporte` + `sistema.diagnosticar` | Genera reporte técnico en Markdown sanitizado listo para copiar a IA / Antigravity. |
+
+## 11. Próximos Bloques
+Ver [`ROADMAP.md`](../ROADMAP.md): **Fase 10** (Chatbot guiado) y cierre de `HLP-08`.

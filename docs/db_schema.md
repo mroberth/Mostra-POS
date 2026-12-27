@@ -501,6 +501,7 @@ ORDER BY p.moneda, p.metodo_pago;
 - `20261226000007_fase7_gestion_comercial_extendida.php`: agrega `limite_credito_usd` y `dias_credito` en `clientes`; crea `cuentas_por_cobrar`, `abonos_cuentas_por_cobrar`, `proveedores`, `compras`, `detalle_compras` y `retenciones_recibidas`; y añade permisos `cxc.gestionar`, `proveedores.gestionar`, `compras.gestionar` y `retenciones.gestionar`.
 - `20261226000008_fase8a_cumplimiento_fiscal_seniat.php`: agrega claves `fiscal.modalidad_emision`, `fiscal.imprenta_*` y `fiscal.contingencia_*`; crea `series_fiscales`, `documentos_fiscales` y `transmisiones_fiscales`; añade permisos `fiscal.consultar`, `fiscal.emitir` y `fiscal.configurar`.
 - `20261226000009_fase8b_archivo_historico_fiscal.php`: agrega claves `fiscal.retencion_anos` (`10`) y `fiscal.archivo_cifrado_habilitado` (`true`), y crea `archivos_historicos_fiscales` para conservación verificable por 10 años (`AES-256-GCM` + `SHA-256`).
+- `20261226000010_fase11_diagnostico_soporte.php`: agrega el permiso exclusivo `sistema.diagnosticar`, el rol aislado `soporte` (sin permisos comerciales y **sin** crear usuario activo por defecto; se gestiona únicamente vía `backend/bin/support_user.php`) y la tabla `registros_errores` agrupada por `huella_hash` (`abierto`/`resuelto`/`ignorado`).
 
 ## 5. Desnormalizaciones Intencionales (NO eliminar)
 

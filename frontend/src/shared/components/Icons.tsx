@@ -392,3 +392,20 @@ export function CompassIcon({ size = 16, className, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function ActivityIcon({ size = 20, className, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)} {...props}>
+      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ size = 16, className, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)} {...props}>
+      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+    </svg>
+  );
+}

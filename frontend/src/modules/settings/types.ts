@@ -78,11 +78,15 @@ export interface UserTerminalPreferences {
   actualizado_en: string | null;
 }
 
+export type SupportedCurrencyCode = 'USD' | 'EUR';
+
 export interface ExchangeRateItem {
   id: number;
   codigo_moneda: string;
   tasa_ves: string;
   origen: 'bcv_auto' | 'manual';
+  fuente_api?: 'dolarapi' | 'bcv_directo';
+  sin_cambios?: boolean;
   fecha_vigencia: string;
   activo: boolean;
   programada?: boolean;

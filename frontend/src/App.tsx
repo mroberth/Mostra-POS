@@ -8,6 +8,7 @@ import {
   type HealthCheckData,
 } from './shared/api/client';
 import {
+  ActivityIcon,
   AppShell,
   BarChartIcon,
   BrandAttribution,
@@ -38,6 +39,7 @@ import { ReportsView } from './modules/reports/ReportsView';
 import { ReceivablesView } from './modules/receivables/ReceivablesView';
 import { PurchasesView } from './modules/purchases/PurchasesView';
 import { FiscalView } from './modules/fiscal/FiscalView';
+import { SystemDiagnosticsView } from './modules/diagnostics/SystemDiagnosticsView';
 import { ExchangeRatesView } from './modules/settings/ExchangeRatesView';
 import { SettingsView } from './modules/settings/SettingsView';
 import type { ScannerConnectionState } from './shared/scanning/useBarcodeScanner';
@@ -57,7 +59,8 @@ type ActiveModuleId =
   | 'inventory'
   | 'reports'
   | 'rates'
-  | 'settings';
+  | 'settings'
+  | 'diagnostics';
 
 export function App() {
   // Salud del servidor LAN
@@ -85,8 +88,13 @@ export function App() {
     user?.rol_codigo === 'admin' || user?.rol_codigo === 'supervisor' || user?.rol_codigo === 'cajero'
       ? user.rol_codigo
       : 'cajero';
+  const isSupportRole = user?.rol_codigo === 'soporte';
   const activeHelpScreen: HelpScreenId =
-    user && activeModule !== 'receivables' && activeModule !== 'purchases' && activeModule !== 'fiscal'
+    user &&
+    activeModule !== 'receivables' &&
+    activeModule !== 'purchases' &&
+    activeModule !== 'fiscal' &&
+    activeModule !== 'diagnostics'
       ? activeModule
       : user
         ? 'pos'
@@ -233,6 +241,9 @@ export function App() {
       const res = await authApi.fetchMe(signal);
       if (signal?.aborted) return;
       setUser(res.data);
+      if (res.data.rol_codigo === 'soporte') {
+        setActiveModule('diagnostics');
+      }
     } catch (err) {
       if (
         signal?.aborted ||
@@ -267,7 +278,7 @@ export function App() {
   }, [restoreSession]);
 
   useEffect(() => {
-    if (user) {
+    if (user && user.rol_codigo !== 'soporte') {
       void loadActiveRate();
     }
   }, [user, loadActiveRate]);
@@ -329,7 +340,7 @@ export function App() {
             setSessionNotice(null);
             setHelpOpen(false);
             setUser(authenticatedUser);
-            setActiveModule('pos');
+            setActiveModule(authenticatedUser.rol_codigo === 'soporte' ? 'diagnostics' : 'pos');
           }}
         />
         <HelpDrawer
@@ -346,7 +357,15 @@ export function App() {
   const hasPerm = (code: string) => user.permisos.includes(code);
   const isAdmin = user.rol_codigo === 'admin';
 
-  const navItems: AppNavItem[] = [
+  const navItems: AppNavItem[] = isSupportRole
+    ? [
+        {
+          id: 'diagnostics',
+          label: 'Diagnóstico',
+          icon: <ActivityIcon size={20} />,
+        },
+      ]
+    : [
     {
       id: 'pos',
       label: 'Ventas (POS)',
@@ -471,6 +490,10 @@ export function App() {
           onLogout: () => handleLogout(),
         }}
       >
+      {isSupportRole ? (
+        <SystemDiagnosticsView latencyMs={latencyMs} />
+      ) : (
+      <>
       {activeModule === 'pos' && (
         <PosView
           terminalCode="CAJA-01"
@@ -578,6 +601,8 @@ export function App() {
             onBrandingUpdated={(updated) => setBranding(updated)}
           />
         )}
+      </>
+      )}
       </AppShell>
       <HelpDrawer
         isOpen={helpOpen}

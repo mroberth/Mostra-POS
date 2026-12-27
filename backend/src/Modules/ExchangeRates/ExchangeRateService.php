@@ -18,6 +18,23 @@ final class ExchangeRateService
     public const string MAX_RATE_VES = '9999999999.9999';
     public const int DEFAULT_STALE_HOURS = 24;
 
+    /** @var list<string> */
+    public const array ALLOWED_CURRENCIES = ['USD', 'EUR'];
+
+    public static function normalizeCurrencyCode(mixed $raw): string
+    {
+        $code = strtoupper(trim((string) ($raw ?? 'USD')));
+        if ($code === '') {
+            return 'USD';
+        }
+        if (!in_array($code, self::ALLOWED_CURRENCIES, true)) {
+            throw new ValidationException('Moneda no soportada.', [
+                'codigo_moneda' => 'Usa "USD" o "EUR".',
+            ]);
+        }
+        return $code;
+    }
+
     public function __construct(
         private readonly PDO $pdo,
         private readonly ExchangeRateRepository $rateRepo,
@@ -31,7 +48,8 @@ final class ExchangeRateService
      */
     public function getActive(string $currencyCode = 'USD'): ?array
     {
-        $active = $this->rateRepo->getActiveRate($currencyCode);
+        $currency = self::normalizeCurrencyCode($currencyCode);
+        $active = $this->rateRepo->getActiveRate($currency);
         if ($active === null) {
             return null;
         }
@@ -89,7 +107,7 @@ final class ExchangeRateService
      */
     public function getHistory(int $limit = 30, string $currencyCode = 'USD', int $offset = 0): array
     {
-        return $this->rateRepo->getHistory($limit, $currencyCode, $offset);
+        return $this->rateRepo->getHistory($limit, self::normalizeCurrencyCode($currencyCode), $offset);
     }
 
     /**
@@ -97,11 +115,12 @@ final class ExchangeRateService
      */
     public function getHistoryPaged(int $limit = 30, int $offset = 0, string $currencyCode = 'USD'): array
     {
+        $currency = self::normalizeCurrencyCode($currencyCode);
         $safeLimit = max(1, min(200, $limit));
         $safeOffset = max(0, $offset);
         return [
-            'items' => $this->rateRepo->getHistory($safeLimit, $currencyCode, $safeOffset),
-            'total' => $this->rateRepo->countHistory($currencyCode),
+            'items' => $this->rateRepo->getHistory($safeLimit, $currency, $safeOffset),
+            'total' => $this->rateRepo->countHistory($currency),
             'limite' => $safeLimit,
             'desplazamiento' => $safeOffset,
         ];
@@ -155,6 +174,7 @@ final class ExchangeRateService
      */
     public function registerManualRate(array $payload, array $actor, string $ip): array
     {
+        $currency = self::normalizeCurrencyCode($payload['codigo_moneda'] ?? 'USD');
         $rawRate = (string) ($payload['tasa_ves'] ?? '');
         $effectiveDate = trim((string) ($payload['fecha_vigencia'] ?? (new DateTimeImmutable('today'))->format('Y-m-d')));
 
@@ -175,6 +195,7 @@ final class ExchangeRateService
         }
 
         return $this->persistNewRate(
+            currencyCode: $currency,
             rateVes: $normalizedRate,
             origin: 'manual',
             effectiveDate: $effectiveDate,
@@ -187,17 +208,23 @@ final class ExchangeRateService
      * @param array<string, mixed> $actor
      * @return array<string, mixed>
      */
-    public function syncFromBcv(array $actor, string $ip): array
+    public function syncFromBcv(array $actor, string $ip, string $currencyCode = 'USD'): array
     {
-        $fetched = $this->bcvFetcher->fetchOfficialUsdRate();
+        $currency = self::normalizeCurrencyCode($currencyCode);
+        $fetched = $this->bcvFetcher->fetchOfficialRate($currency);
 
-        return $this->persistNewRate(
+        $saved = $this->persistNewRate(
+            currencyCode: $currency,
             rateVes: $fetched['tasa_ves'],
             origin: 'bcv_auto',
             effectiveDate: $fetched['fecha_vigencia'],
             actor: $actor,
             ip: $ip,
+            apiSource: $fetched['fuente_api'],
+            skipIfUnchanged: true,
         );
+        $saved['fuente_api'] = $fetched['fuente_api'];
+        return $saved;
     }
 
     /**
@@ -211,11 +238,14 @@ final class ExchangeRateService
      * @return array<string, mixed>
      */
     private function persistNewRate(
+        string $currencyCode,
         string $rateVes,
         string $origin,
         string $effectiveDate,
         array $actor,
         string $ip,
+        ?string $apiSource = null,
+        bool $skipIfUnchanged = false,
     ): array {
         $today = (new DateTimeImmutable('today'))->format('Y-m-d');
         $isFuture = $effectiveDate > $today;
@@ -223,17 +253,32 @@ final class ExchangeRateService
 
         $this->pdo->beginTransaction();
         try {
-            $previous = $this->rateRepo->lockActiveRateForUpdate('USD', $today);
+            $previous = $this->rateRepo->lockActiveRateForUpdate($currencyCode, $today);
+
+            // Evitar filas duplicadas al sincronizar varias veces la misma moneda + fecha + monto
+            if ($skipIfUnchanged && !$isPast) {
+                $sameDate = $this->rateRepo->findActiveByCurrencyAndDate($currencyCode, $effectiveDate);
+                if (
+                    $sameDate !== null
+                    && Decimal::compare((string) $sameDate['tasa_ves'], $rateVes, Decimal::RATE_SCALE) === 0
+                ) {
+                    $this->pdo->commit();
+                    $sameDate['programada'] = $isFuture;
+                    $sameDate['activo'] = !$isFuture;
+                    $sameDate['sin_cambios'] = true;
+                    return $sameDate;
+                }
+            }
 
             $insertAsActive = !$isPast;
             if ($isFuture) {
-                $this->rateRepo->deactivateRatesUpToDate('USD', $effectiveDate, true);
+                $this->rateRepo->deactivateRatesUpToDate($currencyCode, $effectiveDate, true);
             } elseif (!$isPast) {
-                $this->rateRepo->deactivateRatesUpToDate('USD', $today, false);
+                $this->rateRepo->deactivateRatesUpToDate($currencyCode, $today, false);
             }
 
             $newId = $this->rateRepo->insertRate(
-                currencyCode: 'USD',
+                currencyCode: $currencyCode,
                 rateVes: $rateVes,
                 origin: $origin,
                 effectiveDate: $effectiveDate,
@@ -246,13 +291,18 @@ final class ExchangeRateService
                 $created['activo'] = !$isPast && !$isFuture;
             }
 
+            $auditAfter = $created;
+            if ($auditAfter !== null && $apiSource !== null) {
+                $auditAfter['fuente_api'] = $apiSource;
+            }
+
             $this->auditLogger->record(
                 userId: (int) $actor['id'],
                 action: $isFuture ? 'tasa.programar' : ($isPast ? 'tasa.historica' : 'tasa.actualizar'),
                 entityType: 'tasas_cambio',
                 entityId: $newId,
                 before: $previous,
-                after: $created,
+                after: $auditAfter,
                 ipAddress: $ip,
             );
             $this->pdo->commit();

@@ -24,23 +24,25 @@ function buildExchangeRateService(): ExchangeRateService
 
 function getActiveRateController(Request $request): void
 {
-    $active = buildExchangeRateService()->getActive('USD');
+    $currency = (string) ($request->query('moneda', 'USD') ?? 'USD');
+    $active = buildExchangeRateService()->getActive($currency);
     Response::json($active, 200);
 }
 
 function listRatesHistoryController(Request $request): void
 {
+    $currency = (string) ($request->query('moneda', 'USD') ?? 'USD');
     $limit = (int) ($request->query('limite', '30'));
     $offset = (int) ($request->query('desplazamiento', '0'));
     $paged = $request->query('paginado') === '1' || $request->query('paginado') === 'true';
 
     $service = buildExchangeRateService();
     if ($paged) {
-        Response::json($service->getHistoryPaged($limit, $offset, 'USD'), 200);
+        Response::json($service->getHistoryPaged($limit, $offset, $currency), 200);
         return;
     }
 
-    $history = $service->getHistory($limit, 'USD', $offset);
+    $history = $service->getHistory($limit, $currency, $offset);
     Response::json($history, 200);
 }
 
@@ -54,6 +56,9 @@ function createManualRateController(Request $request): void
 function syncBcvRateController(Request $request): void
 {
     $actor = $request->user() ?? [];
-    $created = buildExchangeRateService()->syncFromBcv($actor, $request->ip());
-    Response::json($created, 201);
+    $body = $request->json();
+    $currency = (string) ($body['codigo_moneda'] ?? $request->query('moneda', 'USD') ?? 'USD');
+    $created = buildExchangeRateService()->syncFromBcv($actor, $request->ip(), $currency);
+    $status = !empty($created['sin_cambios']) ? 200 : 201;
+    Response::json($created, $status);
 }

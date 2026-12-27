@@ -134,6 +134,7 @@ SELECT
     r.nombre AS rol_nombre
 FROM usuarios u
 INNER JOIN roles r ON r.id = u.rol_id
+WHERE r.codigo <> 'soporte'
 ORDER BY u.id ASC
 SQL);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -162,7 +163,7 @@ SQL);
     public function listRoles(): array
     {
         try {
-            $stmt = $this->pdo->query('SELECT id, codigo, nombre, descripcion FROM roles ORDER BY id ASC');
+            $stmt = $this->pdo->query("SELECT id, codigo, nombre, descripcion FROM roles WHERE codigo <> 'soporte' ORDER BY id ASC");
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
             return array_map(static fn(array $row): array => [
