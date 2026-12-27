@@ -12,6 +12,7 @@ use PosCore\Core\Exceptions\NotFoundException;
 use PosCore\Core\Exceptions\ValidationException;
 use PosCore\Core\Money\Decimal;
 use PosCore\Modules\ExchangeRates\ExchangeRateRepository;
+use PosCore\Modules\Settings\SettingsRepository;
 use Throwable;
 
 final class CashRegisterService
@@ -21,6 +22,7 @@ final class CashRegisterService
         private readonly CashRegisterRepository $cashRepo,
         private readonly ExchangeRateRepository $rateRepo,
         private readonly AuditLogger $auditLogger,
+        private readonly ?SettingsRepository $settingsRepo = null,
     ) {}
 
     /**
@@ -226,10 +228,12 @@ final class CashRegisterService
 
     /**
      * Calcula el flujo en vivo manteniendo VES y USD estrictamente separados.
+     * Si el cierre ciego esta activo y el usuario es cajero, oculta saldos esperados.
      *
+     * @param array<string, mixed>|null $actor
      * @return array<string, mixed>
      */
-    public function getSessionFlow(int $sessionId): array
+    public function getSessionFlow(int $sessionId, ?array $actor = null): array
     {
         $session = $this->cashRepo->findSessionById($sessionId);
         if ($session === null) {
@@ -247,14 +251,22 @@ final class CashRegisterService
             movements: $movements,
         );
 
-        return [
+        $flow = [
             'sesion' => $session,
             'resumen_ventas' => $salesSummary,
             'flujo_por_metodo' => $paymentRows,
             'movimientos_efectivo' => $movements,
             'totales_ves' => $totals['ves'],
             'totales_usd' => $totals['usd'],
+            'cierre_ciego_activo' => false,
         ];
+
+        $roleCode = (string) ($actor['rol_codigo'] ?? 'admin');
+        if ($this->isBlindClosingEnabled()) {
+            return self::maskFlowForBlindClosing($flow, true, $roleCode);
+        }
+
+        return $flow;
     }
 
     /**
@@ -321,7 +333,13 @@ final class CashRegisterService
             $diffVes = Decimal::sub($countedVes, $expectedVes, Decimal::MONEY_SCALE);
             $diffUsd = Decimal::sub($countedUsd, $expectedUsd, Decimal::MONEY_SCALE);
 
-            self::assertDiscrepancyNote($diffVes, $diffUsd, $notes);
+            $roleCode = (string) ($actor['rol_codigo'] ?? 'cajero');
+            $blindForActor = $this->isBlindClosingEnabled() && $roleCode === 'cajero';
+
+            // En cierre ciego no se revela al cajero si existe sobrante o faltante mediante validacion
+            if (!$blindForActor) {
+                self::assertDiscrepancyNote($diffVes, $diffUsd, $notes);
+            }
 
             $this->cashRepo->closeSession(
                 sessionId: $sessionId,
@@ -349,9 +367,14 @@ final class CashRegisterService
 
             $this->pdo->commit();
 
-            $flow = $this->getSessionFlow($sessionId);
-            $flow['diferencia_ves'] = $diffVes;
-            $flow['diferencia_usd'] = $diffUsd;
+            $flow = $this->getSessionFlow($sessionId, $actor);
+            if ($blindForActor) {
+                $flow['diferencia_ves'] = null;
+                $flow['diferencia_usd'] = null;
+            } else {
+                $flow['diferencia_ves'] = $diffVes;
+                $flow['diferencia_usd'] = $diffUsd;
+            }
 
             return $flow;
         } catch (Throwable $e) {
@@ -505,6 +528,62 @@ final class CashRegisterService
                 ],
             );
         }
+    }
+
+    /**
+     * Nucleo puro (testeable sin BD) que oculta saldos esperados y diferencias al cajero en modo cierre ciego.
+     *
+     * @param array<string, mixed> $flow
+     * @return array<string, mixed>
+     */
+    public static function maskFlowForBlindClosing(
+        array $flow,
+        bool $blindEnabled,
+        string $roleCode,
+    ): array {
+        if (!$blindEnabled || $roleCode !== 'cajero') {
+            $flow['cierre_ciego_activo'] = false;
+            return $flow;
+        }
+
+        $flow['cierre_ciego_activo'] = true;
+
+        if (isset($flow['sesion']) && is_array($flow['sesion'])) {
+            $flow['sesion']['efectivo_esperado_ves'] = null;
+            $flow['sesion']['efectivo_esperado_usd'] = null;
+        }
+
+        foreach (['totales_ves', 'totales_usd'] as $bucket) {
+            if (isset($flow[$bucket]) && is_array($flow[$bucket])) {
+                $flow[$bucket]['ventas_efectivo_entradas'] = null;
+                $flow[$bucket]['ventas_efectivo_salidas'] = null;
+                $flow[$bucket]['ventas_efectivo_neto'] = null;
+                $flow[$bucket]['efectivo_esperado'] = null;
+                $flow[$bucket]['otros_metodos_neto'] = null;
+                $flow[$bucket]['total_neto_moneda'] = null;
+            }
+        }
+
+        $flow['flujo_por_metodo'] = [];
+
+        if (isset($flow['resumen_ventas']) && is_array($flow['resumen_ventas'])) {
+            foreach (['total_facturado_usd', 'total_facturado_ves', 'total_iva_usd', 'total_iva_ves', 'total_igtf_usd', 'total_igtf_ves', 'total_usd', 'total_ves'] as $k) {
+                if (array_key_exists($k, $flow['resumen_ventas'])) {
+                    $flow['resumen_ventas'][$k] = null;
+                }
+            }
+        }
+
+        return $flow;
+    }
+
+    private function isBlindClosingEnabled(): bool
+    {
+        if ($this->settingsRepo === null) {
+            return false;
+        }
+        $settings = $this->settingsRepo->getByKeys(['caja.cierre_ciego']);
+        return strtolower((string) ($settings['caja.cierre_ciego'] ?? 'false')) === 'true';
     }
 
     public const MAX_DECIMAL_14_2 = '999999999999.99';

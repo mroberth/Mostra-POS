@@ -40,11 +40,21 @@ export interface PrintReceiptPayload {
   numero_venta: string;
   fecha_emision: string;
   columnas: number; // Por defecto 42 para POS-80C
+  estado_fiscal?: string;
+  numero_factura_fiscal?: string | null;
+  vendedor?: string | null;
+  bloques_ticket?: Array<{ id: string; activo: boolean }> | null;
+  logo_termico_escpos?: boolean;
+  ahorro_mayor_usd?: string | null;
+  ahorro_mayor_ves?: string | null;
+  garantias_categoria?: string[] | null;
+  qr?: { url: string; etiqueta?: string } | null;
   comercio: {
     nombre: string;
     rif: string;
     direccion: string;
     telefono?: string | null;
+    ruta_logo?: string | null;
     pie_ticket?: string | null;
   };
   cliente?: {

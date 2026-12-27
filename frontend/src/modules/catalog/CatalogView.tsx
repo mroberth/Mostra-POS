@@ -821,9 +821,10 @@ export function CatalogView({
 
   return (
     <div className="flex flex-col gap-5">
-      <ScreenHeader
-        title="Catálogo"
-        subtitle="Gestiona productos, tarifas detal y mayor, categorías e imágenes del comercio."
+      <div data-tour="catalog-header">
+        <ScreenHeader
+          title="Catálogo"
+          subtitle="Gestiona productos, tarifas detal y mayor, categorías e imágenes del comercio."
         subTabs={[
           { id: 'productos', label: `Productos (${totalProducts})` },
           { id: 'categorias', label: `Categorías (${categories.length})` },
@@ -831,6 +832,7 @@ export function CatalogView({
         activeSubTab={activeTab}
         onSelectSubTab={(id) => setActiveTab(id as 'productos' | 'categorias')}
       />
+      </div>
 
       {activeTab === 'productos' && (
         <section className="overflow-hidden rounded-lg border border-line-subtle bg-surface">

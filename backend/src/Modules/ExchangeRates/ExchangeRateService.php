@@ -10,17 +10,20 @@ use PDO;
 use PosCore\Core\Audit\AuditLogger;
 use PosCore\Core\Exceptions\ValidationException;
 use PosCore\Core\Money\Decimal;
+use PosCore\Modules\Settings\SettingsRepository;
 use Throwable;
 
 final class ExchangeRateService
 {
     public const string MAX_RATE_VES = '9999999999.9999';
+    public const int DEFAULT_STALE_HOURS = 24;
 
     public function __construct(
         private readonly PDO $pdo,
         private readonly ExchangeRateRepository $rateRepo,
         private readonly AuditLogger $auditLogger,
         private readonly BcvRateFetcher $bcvFetcher,
+        private readonly ?SettingsRepository $settingsRepo = null,
     ) {}
 
     /**
@@ -28,7 +31,57 @@ final class ExchangeRateService
      */
     public function getActive(string $currencyCode = 'USD'): ?array
     {
-        return $this->rateRepo->getActiveRate($currencyCode);
+        $active = $this->rateRepo->getActiveRate($currencyCode);
+        if ($active === null) {
+            return null;
+        }
+
+        $thresholdHours = self::DEFAULT_STALE_HOURS;
+        if ($this->settingsRepo !== null) {
+            $settings = $this->settingsRepo->getByKeys(['tasas.alerta_horas_vencimiento']);
+            $raw = trim((string) ($settings['tasas.alerta_horas_vencimiento'] ?? '24'));
+            if (preg_match('/^\d+$/', $raw) === 1) {
+                $parsed = (int) $raw;
+                if ($parsed >= 1 && $parsed <= 168) {
+                    $thresholdHours = $parsed;
+                }
+            }
+        }
+
+        return self::evaluateRateFreshness($active, $thresholdHours);
+    }
+
+    /**
+     * Nucleo puro (testeable sin BD): evalua si la tasa BCV supero el umbral de horas sin actualizar.
+     *
+     * @param array<string, mixed> $rate
+     * @return array<string, mixed>
+     */
+    public static function evaluateRateFreshness(
+        array $rate,
+        int $thresholdHours = self::DEFAULT_STALE_HOURS,
+        ?DateTimeImmutable $now = null,
+    ): array {
+        $safeThreshold = max(1, min(168, $thresholdHours));
+        $clock = $now ?? new DateTimeImmutable('now');
+        $createdRaw = trim((string) ($rate['creado_en'] ?? ''));
+
+        $hoursElapsed = 0;
+        if ($createdRaw !== '') {
+            try {
+                $createdAt = new DateTimeImmutable($createdRaw);
+                $diffSeconds = max(0, $clock->getTimestamp() - $createdAt->getTimestamp());
+                $hoursElapsed = intdiv($diffSeconds, 3600);
+            } catch (Throwable) {
+                $hoursElapsed = 0;
+            }
+        }
+
+        $rate['horas_sin_actualizar'] = $hoursElapsed;
+        $rate['umbral_alerta_horas'] = $safeThreshold;
+        $rate['esta_vencida'] = $hoursElapsed >= $safeThreshold;
+
+        return $rate;
     }
 
     /**

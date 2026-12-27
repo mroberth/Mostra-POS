@@ -235,6 +235,22 @@ final class CustomerService
             $errors['direccion'] = 'La direccion no puede exceder 255 caracteres.';
         }
 
+        $creditLimitRaw = array_key_exists('limite_credito_usd', $payload)
+            ? str_replace(',', '.', trim((string) ($payload['limite_credito_usd'] ?? '0.00')))
+            : (string) ($existing['limite_credito_usd'] ?? '0.00');
+        $creditLimitUsd = '0.00';
+        if ($creditLimitRaw !== '') {
+            if (preg_match('/^\d+(\.\d{1,2})?$/', $creditLimitRaw) !== 1) {
+                $errors['limite_credito_usd'] = 'Ingresa un limite de credito valido en USD (ej. 100.00).';
+            } else {
+                $creditLimitUsd = \PosCore\Core\Money\Decimal::roundHalfUp($creditLimitRaw, 2);
+            }
+        }
+
+        $creditDays = array_key_exists('dias_credito', $payload)
+            ? max(0, min(365, (int) $payload['dias_credito']))
+            : (int) ($existing['dias_credito'] ?? 0);
+
         if ($errors !== []) {
             throw new ValidationException('Revisa los datos del cliente.', $errors);
         }
@@ -246,6 +262,8 @@ final class CustomerService
             'telefono' => $phone,
             'correo' => $email,
             'direccion' => $address,
+            'limite_credito_usd' => $creditLimitUsd,
+            'dias_credito' => $creditDays,
             'activo' => $active,
         ];
     }

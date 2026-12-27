@@ -318,9 +318,10 @@ export function ExchangeRatesView({
 
   return (
     <div className="flex flex-col gap-5">
-      <ScreenHeader
-        title="Tasa de cambio BCV"
-        subtitle="Registro de tasas USD a bolívares que no modifica ventas anteriores, con respaldo manual sin conexión."
+      <div data-tour="rates-header">
+        <ScreenHeader
+          title="Tasa de cambio BCV"
+          subtitle="Registro de tasas USD a bolívares que no modifica ventas anteriores, con respaldo manual sin conexión."
         action={
           canUpdateRate ? (
             <Button
@@ -338,6 +339,7 @@ export function ExchangeRatesView({
           ) : undefined
         }
       />
+      </div>
 
       {loading && (
         <StateView
@@ -359,6 +361,22 @@ export function ExchangeRatesView({
 
       {!loading && !error && (
         <>
+          {activeRate?.esta_vencida && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-warning-border bg-status-warning-bg px-4 py-3 text-[13px] text-status-warning"
+            >
+              <span>
+                Esta tasa BCV lleva{' '}
+                <strong className="tabular-nums">
+                  {activeRate.horas_sin_actualizar ?? 24} horas
+                </strong>{' '}
+                sin actualizarse (umbral configurado: {activeRate.umbral_alerta_horas ?? 24} h). El BCV suele publicar diariamente a las 4:00 p. m.
+              </span>
+              <StatusBadge variant="warning">Revisar tasa</StatusBadge>
+            </div>
+          )}
+
           {scheduledRate && (
             <div
               role="status"

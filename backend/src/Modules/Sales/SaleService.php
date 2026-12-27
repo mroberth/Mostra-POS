@@ -174,6 +174,9 @@ final class SaleService
         $heldTicketId = isset($payload['ticket_en_espera_id']) && $payload['ticket_en_espera_id'] !== '' && $payload['ticket_en_espera_id'] !== null
             ? (int) $payload['ticket_en_espera_id']
             : null;
+        $quoteId = isset($payload['presupuesto_id']) && $payload['presupuesto_id'] !== '' && $payload['presupuesto_id'] !== null
+            ? (int) $payload['presupuesto_id']
+            : null;
 
         $this->pdo->beginTransaction();
         try {
@@ -253,6 +256,36 @@ final class SaleService
                 $this->saleRepo->insertSaleLine($saleId, $line, $soldNegative);
             }
 
+            // Validar referencias duplicadas en el mismo dia (pago movil, zelle, punto, biopago)
+            $seenRefsInRequest = [];
+            $todayStart = date('Y-m-d 00:00:00');
+            $tomorrowStart = date('Y-m-d 00:00:00', strtotime('+1 day'));
+            $refCheckedMethods = ['pago_movil', 'zelle', 'debito', 'credito', 'biopago'];
+
+            foreach ($calculated['pagos'] as $payment) {
+                $method = (string) $payment['metodo_pago'];
+                $ref = isset($payment['referencia']) ? trim((string) $payment['referencia']) : '';
+                if ($ref === '' || !in_array($method, $refCheckedMethods, true)) {
+                    continue;
+                }
+                $amount = (string) $payment['monto'];
+                $dedupeKey = $method . '|' . mb_strtolower($ref, 'UTF-8') . '|' . $amount;
+
+                if (isset($seenRefsInRequest[$dedupeKey]) || $this->saleRepo->existsDuplicatePaymentReference($method, $ref, $amount, $todayStart, $tomorrowStart)) {
+                    throw new DomainException(
+                        sprintf('Ya existe un pago registrado hoy con la referencia "%s" por el mismo monto (%s). Verifica el comprobante antes de confirmar.', $ref, $amount),
+                        409,
+                        'DUPLICATE_PAYMENT_REFERENCE',
+                        [
+                            'metodo_pago' => $method,
+                            'referencia' => $ref,
+                            'monto' => $amount,
+                        ],
+                    );
+                }
+                $seenRefsInRequest[$dedupeKey] = true;
+            }
+
             foreach ($calculated['pagos'] as $payment) {
                 $this->saleRepo->insertPayment($saleId, (int) $openSession['id'], $payment);
             }
@@ -262,6 +295,21 @@ final class SaleService
 
             if ($heldTicketId !== null) {
                 $this->saleRepo->deleteHeldTicket($heldTicketId);
+            }
+
+            if ($quoteId !== null) {
+                $qStmt = $this->pdo->prepare('SELECT id, estado FROM presupuestos WHERE id = :id LIMIT 1 FOR UPDATE');
+                $qStmt->execute([':id' => $quoteId]);
+                $quoteRow = $qStmt->fetch(PDO::FETCH_ASSOC);
+                if ($quoteRow !== false && $quoteRow['estado'] !== 'convertido' && $quoteRow['estado'] !== 'anulado') {
+                    $qUpd = $this->pdo->prepare(
+                        "UPDATE presupuestos SET estado = 'convertido', venta_id = :venta_id, convertido_en = NOW() WHERE id = :id",
+                    );
+                    $qUpd->execute([
+                        ':venta_id' => $saleId,
+                        ':id' => $quoteId,
+                    ]);
+                }
             }
 
             $this->auditLogger->record(
@@ -335,8 +383,15 @@ final class SaleService
             'comercio.rif',
             'comercio.direccion',
             'comercio.telefono',
+            'comercio.ruta_logo',
+            'fiscal.tasa_igtf',
             'impresion.pie_ticket',
             'impresion.columnas_ticket',
+            'impresion.logo_termico_escpos',
+            'impresion.bloques_ticket',
+            'impresion.qr_url',
+            'impresion.qr_etiqueta',
+            'impresion.garantias_categoria',
         ]);
 
         return self::projectSaleDetail($header, $lines, $payments, $settings, $isAdmin);
@@ -532,8 +587,38 @@ final class SaleService
             'monto_equivalente_ves' => (string) $p['monto_equivalente_ves'],
             'aplica_igtf' => (bool) $p['aplica_igtf'],
             'referencia' => $p['referencia'],
+            'banco_codigo' => $p['banco_codigo'] ?? null,
+            'dato_pagador' => $p['dato_pagador'] ?? null,
             'creado_en' => (string) $p['creado_en'],
         ], $payments);
+
+        // Desglose de base imponible por alicuota de IVA (exento / reducido / general)
+        $ivaBuckets = [];
+        foreach ($projectedLines as $line) {
+            $rateKey = Decimal::roundHalfUp((string) $line['tasa_impuesto_historico'], Decimal::RATE_SCALE);
+            $lineTaxVes = (string) $line['impuesto_iva_ves'];
+            $lineTotalVes = (string) $line['total_linea_ves'];
+            $lineBaseVes = Decimal::sub($lineTotalVes, $lineTaxVes, Decimal::MONEY_SCALE);
+
+            if (!isset($ivaBuckets[$rateKey])) {
+                $ivaBuckets[$rateKey] = [
+                    'tasa' => $rateKey,
+                    'base_ves' => '0.00',
+                    'impuesto_ves' => '0.00',
+                    'exento' => Decimal::isZero($rateKey, Decimal::RATE_SCALE),
+                ];
+            }
+            $ivaBuckets[$rateKey]['base_ves'] = Decimal::add($ivaBuckets[$rateKey]['base_ves'], $lineBaseVes, Decimal::MONEY_SCALE);
+            $ivaBuckets[$rateKey]['impuesto_ves'] = Decimal::add($ivaBuckets[$rateKey]['impuesto_ves'], $lineTaxVes, Decimal::MONEY_SCALE);
+        }
+        ksort($ivaBuckets);
+        $ivaBreakdown = array_values($ivaBuckets);
+
+        $baseIgtfUsd = (string) $header['base_igtf_usd'];
+        $baseIgtfVes = Decimal::isPositive($baseIgtfUsd, Decimal::MONEY_SCALE)
+            ? Decimal::toVes($baseIgtfUsd, (string) $header['tasa_bcv'], Decimal::MONEY_SCALE)
+            : '0.00';
+        $igtfRate = (string) ($settings['fiscal.tasa_igtf'] ?? '3.00');
 
         $clientBlock = null;
         if ($header['cliente_id'] !== null && $header['cliente_nombre'] !== null) {
@@ -546,15 +631,71 @@ final class SaleService
             ];
         }
 
+        // Ahorro estimado por tarifa Mayor (PER-03) usando bcmath sin mutar historicos
+        $wholesaleSavingsUsd = '0.00';
+        $warrantyTexts = [];
+        $warrantyMapRaw = $settings['impresion.garantias_categoria'] ?? '{}';
+        $warrantyMap = is_string($warrantyMapRaw) ? json_decode($warrantyMapRaw, true) : null;
+        $warrantyMap = is_array($warrantyMap) ? $warrantyMap : [];
+
+        foreach ($lines as $rawLine) {
+            if (($rawLine['tarifa_precio'] ?? '') === 'mayor' && isset($rawLine['precio_detal_actual_usd'])) {
+                $detalUnit = (string) $rawLine['precio_detal_actual_usd'];
+                $appliedUnit = (string) $rawLine['precio_unitario_usd'];
+                if (Decimal::greaterThan($detalUnit, $appliedUnit, Decimal::RATE_SCALE)) {
+                    $diffUnit = Decimal::sub($detalUnit, $appliedUnit, Decimal::RATE_SCALE);
+                    $lineSaving = Decimal::mul($diffUnit, (string) $rawLine['cantidad'], Decimal::MONEY_SCALE);
+                    $wholesaleSavingsUsd = Decimal::add($wholesaleSavingsUsd, $lineSaving, Decimal::MONEY_SCALE);
+                }
+            }
+
+            $catId = isset($rawLine['categoria_id']) && $rawLine['categoria_id'] !== null
+                ? (string) $rawLine['categoria_id']
+                : null;
+            if ($catId !== null && isset($warrantyMap[$catId]) && trim((string) $warrantyMap[$catId]) !== '') {
+                $wText = trim((string) $warrantyMap[$catId]);
+                if (!in_array($wText, $warrantyTexts, true)) {
+                    $warrantyTexts[] = $wText;
+                }
+            }
+        }
+
+        $wholesaleSavingsVes = Decimal::isPositive($wholesaleSavingsUsd, Decimal::MONEY_SCALE)
+            ? Decimal::toVes($wholesaleSavingsUsd, (string) $header['tasa_bcv'], Decimal::MONEY_SCALE)
+            : '0.00';
+
+        $blocksRaw = $settings['impresion.bloques_ticket'] ?? null;
+        $receiptBlocks = null;
+        if (is_string($blocksRaw) && trim($blocksRaw) !== '') {
+            $decodedBlocks = json_decode($blocksRaw, true);
+            if (is_array($decodedBlocks)) {
+                $receiptBlocks = $decodedBlocks;
+            }
+        }
+
+        $qrUrl = trim((string) ($settings['impresion.qr_url'] ?? ''));
+        $qrLabel = trim((string) ($settings['impresion.qr_etiqueta'] ?? 'Siguenos en WhatsApp'));
+        $thermalLogoEnabled = in_array(strtolower(trim((string) ($settings['impresion.logo_termico_escpos'] ?? 'false'))), ['1', 'true', 'si', 'yes'], true);
+
         $receiptPayload = [
             'numero_venta' => (string) $header['numero_venta'],
             'fecha_emision' => (string) $header['creado_en'],
             'columnas' => (int) ($settings['impresion.columnas_ticket'] ?? 42),
+            'estado_fiscal' => (string) ($header['estado_fiscal'] ?? 'ninguno'),
+            'numero_factura_fiscal' => $header['numero_factura_fiscal'] ?? null,
+            'vendedor' => (string) ($header['cajero_nombre'] ?? ''),
+            'bloques_ticket' => $receiptBlocks,
+            'logo_termico_escpos' => $thermalLogoEnabled,
+            'ahorro_mayor_usd' => $wholesaleSavingsUsd,
+            'ahorro_mayor_ves' => $wholesaleSavingsVes,
+            'garantias_categoria' => $warrantyTexts,
+            'qr' => $qrUrl !== '' ? ['url' => $qrUrl, 'etiqueta' => $qrLabel] : null,
             'comercio' => [
                 'nombre' => (string) ($settings['comercio.nombre'] ?? 'Mostra'),
                 'rif' => (string) ($settings['comercio.rif'] ?? ''),
                 'direccion' => (string) ($settings['comercio.direccion'] ?? ''),
                 'telefono' => $settings['comercio.telefono'] ?? null,
+                'ruta_logo' => $settings['comercio.ruta_logo'] ?? null,
                 'pie_ticket' => $settings['impresion.pie_ticket'] ?? 'Gracias por su compra',
             ],
             'cliente' => $clientBlock !== null ? [
@@ -572,10 +713,13 @@ final class SaleService
                 'total_linea_usd' => $l['total_linea_usd'],
                 'exento' => Decimal::isZero((string) $l['tasa_impuesto_historico'], Decimal::RATE_SCALE),
             ], $projectedLines),
+            'desglose_iva' => $ivaBreakdown,
             'totales' => [
                 'subtotal_ves' => (string) $header['subtotal_ves'],
                 'descuento_ves' => (string) $header['descuento_ves'],
                 'impuesto_iva_ves' => (string) $header['impuesto_iva_ves'],
+                'base_igtf_ves' => $baseIgtfVes,
+                'tasa_igtf' => $igtfRate,
                 'igtf_ves' => (string) $header['igtf_ves'],
                 'total_ves' => (string) $header['total_ves'],
                 'total_usd' => (string) $header['total_usd'],
@@ -586,6 +730,8 @@ final class SaleService
                 'moneda' => $p['moneda'],
                 'monto' => $p['monto'],
                 'referencia' => $p['referencia'],
+                'banco_codigo' => $p['banco_codigo'],
+                'dato_pagador' => $p['dato_pagador'],
             ], $projectedPayments),
         ];
 

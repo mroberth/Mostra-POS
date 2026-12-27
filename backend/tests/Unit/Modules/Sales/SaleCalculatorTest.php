@@ -274,4 +274,132 @@ final class SaleCalculatorTest extends TestCase
         self::assertSame('60.0000', $saleAt60['tasa_bcv']);
         self::assertSame('1200.00', $saleAt60['totales']['total_ves']);
     }
+
+    public function testPaymentBankCodeAndPayerDataAreNormalizedAndValidated(): void
+    {
+        $sale = SaleCalculator::calculate(
+            rawLines: [['product' => $this->sampleProduct(['impuesto_tasa' => '0.0000']), 'cantidad' => '1']],
+            rawPayments: [[
+                'metodo_pago' => 'pago_movil',
+                'monto' => '500.00',
+                'referencia' => ' 998877 ',
+                'banco_codigo' => '0102',
+                'dato_pagador' => ' 0412-5550199 ',
+            ]],
+            rawChanges: [],
+            bcvRate: '50.0000',
+            igtfEnabled: false,
+            igtfRatePercent: '3.00',
+        );
+
+        self::assertSame('998877', $sale['pagos'][0]['referencia']);
+        self::assertSame('0102', $sale['pagos'][0]['banco_codigo']);
+        self::assertSame('0412-5550199', $sale['pagos'][0]['dato_pagador']);
+    }
+
+    public function testInvalidBankCodeThrowsValidationException(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        SaleCalculator::calculate(
+            rawLines: [['product' => $this->sampleProduct(['impuesto_tasa' => '0.0000']), 'cantidad' => '1']],
+            rawPayments: [[
+                'metodo_pago' => 'pago_movil',
+                'monto' => '500.00',
+                'banco_codigo' => '01-INVALID!',
+            ]],
+            rawChanges: [],
+            bcvRate: '50.0000',
+            igtfEnabled: false,
+            igtfRatePercent: '3.00',
+        );
+    }
+
+    public function testProjectSaleDetailBuildsMultiRateIvaBreakdown(): void
+    {
+        $header = [
+            'id' => 7,
+            'numero_venta' => 'V-00000007',
+            'sesion_caja_id' => 1,
+            'almacen_id' => 1,
+            'terminal_id' => 1,
+            'terminal_codigo' => 'CAJA-01',
+            'cajero_nombre' => 'Ana',
+            'cliente_id' => null,
+            'cliente_nombre' => null,
+            'tasa_bcv' => '50.0000',
+            'modo_tarifa' => 'detal',
+            'subtotal_usd' => '3.00',
+            'descuento_usd' => '0.00',
+            'impuesto_iva_usd' => '0.32',
+            'base_igtf_usd' => '2.00',
+            'igtf_usd' => '0.06',
+            'total_usd' => '3.38',
+            'subtotal_ves' => '150.00',
+            'descuento_ves' => '0.00',
+            'impuesto_iva_ves' => '16.00',
+            'igtf_ves' => '3.00',
+            'total_ves' => '169.00',
+            'estado' => 'completada',
+            'motivo_anulacion' => null,
+            'anulado_por_nombre' => null,
+            'anulado_en' => null,
+            'estado_fiscal' => 'ninguno',
+            'numero_factura_fiscal' => null,
+            'creado_en' => '2026-12-25 21:00:00',
+        ];
+        $lines = [
+            [
+                'id' => 1,
+                'producto_id' => 1,
+                'sku_producto_historico' => 'EX-1',
+                'nombre_producto_historico' => 'Harina',
+                'cantidad' => '1.000',
+                'tarifa_precio' => 'detal',
+                'costo_usd_historico' => '0.7000',
+                'precio_unitario_usd' => '1.0000',
+                'precio_unitario_ves' => '50.0000',
+                'descuento_usd' => '0.00',
+                'descuento_ves' => '0.00',
+                'tasa_impuesto_historico' => '0.0000',
+                'impuesto_iva_usd' => '0.00',
+                'impuesto_iva_ves' => '0.00',
+                'total_linea_usd' => '1.00',
+                'total_linea_ves' => '50.00',
+                'vendido_con_inventario_negativo' => 0,
+            ],
+            [
+                'id' => 2,
+                'producto_id' => 2,
+                'sku_producto_historico' => 'GR-1',
+                'nombre_producto_historico' => 'Refresco',
+                'cantidad' => '1.000',
+                'tarifa_precio' => 'detal',
+                'costo_usd_historico' => '1.0000',
+                'precio_unitario_usd' => '2.0000',
+                'precio_unitario_ves' => '100.0000',
+                'descuento_usd' => '0.00',
+                'descuento_ves' => '0.00',
+                'tasa_impuesto_historico' => '16.0000',
+                'impuesto_iva_usd' => '0.32',
+                'impuesto_iva_ves' => '16.00',
+                'total_linea_usd' => '2.32',
+                'total_linea_ves' => '116.00',
+                'vendido_con_inventario_negativo' => 0,
+            ],
+        ];
+
+        $projected = SaleService::projectSaleDetail($header, $lines, [], ['fiscal.tasa_igtf' => '3.00'], isAdmin: false);
+        $breakdown = $projected['comprobante']['desglose_iva'];
+
+        self::assertCount(2, $breakdown);
+        self::assertTrue($breakdown[0]['exento']);
+        self::assertSame('50.00', $breakdown[0]['base_ves']);
+        self::assertSame('0.00', $breakdown[0]['impuesto_ves']);
+        self::assertFalse($breakdown[1]['exento']);
+        self::assertSame('100.00', $breakdown[1]['base_ves']);
+        self::assertSame('16.00', $breakdown[1]['impuesto_ves']);
+        self::assertSame('100.00', $projected['comprobante']['totales']['base_igtf_ves']);
+        self::assertSame('3.00', $projected['comprobante']['totales']['tasa_igtf']);
+    }
 }

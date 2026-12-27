@@ -689,9 +689,10 @@ export function InventoryView({
 
   return (
     <div className="flex flex-col gap-5">
-      <ScreenHeader
-        title="Inventario y Kardex"
-        subtitle="Control de existencias por almacén, ajustes, traspasos y trazabilidad de movimientos."
+      <div data-tour="inventory-header">
+        <ScreenHeader
+          title="Inventario y Kardex"
+          subtitle="Control de existencias por almacén, ajustes, traspasos y trazabilidad de movimientos."
         subTabs={subTabs}
         activeSubTab={tab}
         onSelectSubTab={(id) => setTab(id as InventoryTab)}
@@ -709,6 +710,7 @@ export function InventoryView({
           ) : undefined
         }
       />
+      </div>
 
       {warehousesError && tab !== 'almacenes' && (
         <div

@@ -50,25 +50,25 @@ export interface CashMovementItem {
 
 export interface CurrencyCashTotals {
   efectivo_inicial: string;
-  ventas_efectivo_entradas: string;
-  ventas_efectivo_salidas: string;
-  ventas_efectivo_neto: string;
+  ventas_efectivo_entradas: string | null;
+  ventas_efectivo_salidas: string | null;
+  ventas_efectivo_neto: string | null;
   ingresos_manuales: string;
   egresos_manuales: string;
-  otros_metodos_neto: string;
-  total_neto_moneda: string;
-  efectivo_esperado: string;
+  otros_metodos_neto: string | null;
+  total_neto_moneda: string | null;
+  efectivo_esperado: string | null;
 }
 
 export interface CashSalesSummary {
   ventas_completadas: number;
   ventas_anuladas: number;
-  total_facturado_usd: string;
-  total_facturado_ves: string;
-  total_iva_usd: string;
-  total_iva_ves: string;
-  total_igtf_usd: string;
-  total_igtf_ves: string;
+  total_facturado_usd: string | null;
+  total_facturado_ves: string | null;
+  total_iva_usd: string | null;
+  total_iva_ves: string | null;
+  total_igtf_usd: string | null;
+  total_igtf_ves: string | null;
 }
 
 export interface CashSessionFlow {
@@ -78,6 +78,7 @@ export interface CashSessionFlow {
   movimientos_efectivo: CashMovementItem[];
   totales_ves: CurrencyCashTotals;
   totales_usd: CurrencyCashTotals;
-  diferencia_ves?: string;
-  diferencia_usd?: string;
+  cierre_ciego_activo?: boolean;
+  diferencia_ves?: string | null;
+  diferencia_usd?: string | null;
 }

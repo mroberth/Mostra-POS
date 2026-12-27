@@ -54,6 +54,8 @@ SELECT
     c.telefono,
     c.correo,
     c.direccion,
+    c.limite_credito_usd,
+    c.dias_credito,
     c.activo,
     c.creado_en,
     c.actualizado_en
@@ -84,7 +86,7 @@ SQL;
             $stmt = $this->pdo->prepare(<<<'SQL'
 SELECT
     id, legacy_id, tipo_documento, numero_documento, nombre,
-    telefono, correo, direccion, activo, creado_en, actualizado_en
+    telefono, correo, direccion, limite_credito_usd, dias_credito, activo, creado_en, actualizado_en
 FROM clientes
 WHERE id = :id
 LIMIT 1
@@ -107,7 +109,7 @@ SQL);
             $stmt = $this->pdo->prepare(<<<'SQL'
 SELECT
     id, legacy_id, tipo_documento, numero_documento, nombre,
-    telefono, correo, direccion, activo, creado_en, actualizado_en
+    telefono, correo, direccion, limite_credito_usd, dias_credito, activo, creado_en, actualizado_en
 FROM clientes
 WHERE tipo_documento = :tipo_documento
   AND numero_documento = :numero_documento
@@ -168,9 +170,9 @@ SQL);
         try {
             $stmt = $this->pdo->prepare(<<<'SQL'
 INSERT INTO clientes (
-    tipo_documento, numero_documento, nombre, telefono, correo, direccion, activo
+    tipo_documento, numero_documento, nombre, telefono, correo, direccion, limite_credito_usd, dias_credito, activo
 ) VALUES (
-    :tipo_documento, :numero_documento, :nombre, :telefono, :correo, :direccion, :activo
+    :tipo_documento, :numero_documento, :nombre, :telefono, :correo, :direccion, :limite_credito_usd, :dias_credito, :activo
 )
 SQL);
             $stmt->execute([
@@ -180,6 +182,8 @@ SQL);
                 ':telefono' => $data['telefono'],
                 ':correo' => $data['correo'],
                 ':direccion' => $data['direccion'],
+                ':limite_credito_usd' => $data['limite_credito_usd'] ?? '0.00',
+                ':dias_credito' => $data['dias_credito'] ?? 0,
                 ':activo' => $data['activo'] ? 1 : 0,
             ]);
 
@@ -203,6 +207,8 @@ SET tipo_documento = :tipo_documento,
     telefono = :telefono,
     correo = :correo,
     direccion = :direccion,
+    limite_credito_usd = :limite_credito_usd,
+    dias_credito = :dias_credito,
     activo = :activo
 WHERE id = :id
 SQL);
@@ -213,6 +219,8 @@ SQL);
                 ':telefono' => $data['telefono'],
                 ':correo' => $data['correo'],
                 ':direccion' => $data['direccion'],
+                ':limite_credito_usd' => $data['limite_credito_usd'] ?? '0.00',
+                ':dias_credito' => $data['dias_credito'] ?? 0,
                 ':activo' => $data['activo'] ? 1 : 0,
                 ':id' => $id,
             ]);
@@ -237,6 +245,8 @@ SQL);
             'telefono' => $row['telefono'],
             'correo' => $row['correo'],
             'direccion' => $row['direccion'],
+            'limite_credito_usd' => isset($row['limite_credito_usd']) ? (string) $row['limite_credito_usd'] : '0.00',
+            'dias_credito' => isset($row['dias_credito']) ? (int) $row['dias_credito'] : 0,
             'activo' => (bool) $row['activo'],
             'creado_en' => (string) $row['creado_en'],
             'actualizado_en' => (string) $row['actualizado_en'],

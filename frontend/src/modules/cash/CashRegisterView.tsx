@@ -28,6 +28,7 @@ import {
 } from '../../shared/utils/decimal';
 import { formatRateBCV, formatUSD, formatVES } from '../../shared/utils/money';
 import { ReceiptPreviewModal } from '../pos/ReceiptPreviewModal';
+import { SaleAdjustmentsModal } from './SaleAdjustmentsModal';
 import { salesApi } from '../pos/salesApi';
 import {
   PAYMENT_METHODS_META,
@@ -178,6 +179,7 @@ export function CashRegisterView({
   // Receipt & void modal
   const [loadingReceiptId, setLoadingReceiptId] = useState<number | null>(null);
   const [receiptSale, setReceiptSale] = useState<SaleDetail | null>(null);
+  const [adjustTarget, setAdjustTarget] = useState<SaleSummaryItem | null>(null);
   const [voidTarget, setVoidTarget] = useState<SaleSummaryItem | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
@@ -382,8 +384,13 @@ export function CashRegisterView({
     setCloseOpen(true);
   };
 
+  const isBlindClose = Boolean(flow?.cierre_ciego_activo);
+
   const liveCloseDiff = useMemo(() => {
-    if (!flow) return null;
+    if (!flow || isBlindClose) return null;
+    if (flow.totales_ves.efectivo_esperado === null || flow.totales_usd.efectivo_esperado === null) {
+      return null;
+    }
     const vesCheck = validateMoneyString(countedVes);
     const usdCheck = validateMoneyString(countedUsd);
     if (!vesCheck.ok || !usdCheck.ok) return null;
@@ -392,7 +399,7 @@ export function CashRegisterView({
     const diffUsd = decSub(usdCheck.value, flow.totales_usd.efectivo_esperado, 2);
     const hasVariance = !decIsZero(diffVes, 2) || !decIsZero(diffUsd, 2);
     return { diffVes, diffUsd, hasVariance };
-  }, [flow, countedVes, countedUsd]);
+  }, [flow, isBlindClose, countedVes, countedUsd]);
 
   const handleRequestCloseConfirm = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -404,7 +411,14 @@ export function CashRegisterView({
     if (!vesCheck.ok) fieldErrs.efectivo_contado_ves = vesCheck.error;
     if (!usdCheck.ok) fieldErrs.efectivo_contado_usd = usdCheck.error;
 
-    if (flow && vesCheck.ok && usdCheck.ok) {
+    if (
+      flow &&
+      !isBlindClose &&
+      flow.totales_ves.efectivo_esperado !== null &&
+      flow.totales_usd.efectivo_esperado !== null &&
+      vesCheck.ok &&
+      usdCheck.ok
+    ) {
       const diffVes = decSub(vesCheck.value, flow.totales_ves.efectivo_esperado, 2);
       const diffUsd = decSub(usdCheck.value, flow.totales_usd.efectivo_esperado, 2);
       const hasVariance = !decIsZero(diffVes, 2) || !decIsZero(diffUsd, 2);
@@ -549,17 +563,20 @@ export function CashRegisterView({
     ? flow.resumen_ventas.ventas_completadas + flow.resumen_ventas.ventas_anuladas
     : sales.length;
 
-  const summaryDiffVes = closedSummary?.diferencia_ves ?? '0.00';
-  const summaryDiffUsd = closedSummary?.diferencia_usd ?? '0.00';
+  const summaryDiffVes = closedSummary?.diferencia_ves ?? null;
+  const summaryDiffUsd = closedSummary?.diferencia_usd ?? null;
   const summaryHasVariance =
     closedSummary !== null &&
+    summaryDiffVes !== null &&
+    summaryDiffUsd !== null &&
     (!decIsZero(summaryDiffVes, 2) || !decIsZero(summaryDiffUsd, 2));
 
   return (
     <div className="flex flex-col gap-5">
-      <ScreenHeader
-        title="Caja y arqueo"
-        subtitle={`Terminal ${terminalCode}. Control de apertura, movimientos, ventas y cierre por moneda.`}
+      <div data-tour="cash-header">
+        <ScreenHeader
+          title="Caja y arqueo"
+          subtitle={`Terminal ${terminalCode}. Control de apertura, movimientos, ventas y cierre por moneda.`}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -596,7 +613,9 @@ export function CashRegisterView({
           </div>
         }
       />
+      </div>
 
+      <div data-tour="cash-content" className="flex flex-col gap-5">
       {initialLoading ? (
         <StateView
           kind="loading"
@@ -702,30 +721,57 @@ export function CashRegisterView({
             )}
           </div>
 
-          {/* KPIs separados estrictamente por moneda */}
+          {/* KPIs separados estrictamente por moneda (ocultos en cierre ciego para cajero) */}
           {flow ? (
+            isBlindClose ? (
+              <div
+                role="status"
+                className="rounded-lg border border-status-info-border bg-status-info-bg px-4 py-3.5 text-[13px] text-status-info"
+              >
+                <p className="font-bold">Cierre ciego activo</p>
+                <p className="mt-0.5">
+                  Los saldos esperados y diferencias están ocultos para tu rol. Cuenta el efectivo físico en bolívares y dólares e ingresa ambos montos al cerrar la caja; el encargado revisará el resultado.
+                </p>
+              </div>
+            ) : (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <MetricCard
                   label="Efectivo esperado (Bs)"
                   accent
-                  value={formatVES(flow.totales_ves.efectivo_esperado)}
+                  value={
+                    flow.totales_ves.efectivo_esperado !== null
+                      ? formatVES(flow.totales_ves.efectivo_esperado)
+                      : '—'
+                  }
                   caption={`Inicial ${formatVES(flow.totales_ves.efectivo_inicial)}`}
                 />
                 <MetricCard
                   label="Efectivo esperado (USD)"
                   accent
-                  value={formatUSD(flow.totales_usd.efectivo_esperado)}
+                  value={
+                    flow.totales_usd.efectivo_esperado !== null
+                      ? formatUSD(flow.totales_usd.efectivo_esperado)
+                      : '—'
+                  }
                   caption={`Inicial ${formatUSD(flow.totales_usd.efectivo_inicial)}`}
                 />
                 <MetricCard
                   label="Otros métodos (Bs)"
-                  value={formatVES(flow.totales_ves.otros_metodos_neto)}
+                  value={
+                    flow.totales_ves.otros_metodos_neto !== null
+                      ? formatVES(flow.totales_ves.otros_metodos_neto)
+                      : '—'
+                  }
                   caption="Pago Móvil, Débito, Crédito, Biopago"
                 />
                 <MetricCard
                   label="Otros métodos (USD)"
-                  value={formatUSD(flow.totales_usd.otros_metodos_neto)}
+                  value={
+                    flow.totales_usd.otros_metodos_neto !== null
+                      ? formatUSD(flow.totales_usd.otros_metodos_neto)
+                      : '—'
+                  }
                   caption="Zelle y pagos electrónicos USD"
                 />
               </div>
@@ -735,40 +781,55 @@ export function CashRegisterView({
                 <summary className="flex min-h-[44px] cursor-pointer items-center justify-between px-4 py-2.5 text-[13px] font-semibold text-ink-primary">
                   <span>Resumen facturado e impuestos del turno</span>
                   <span className="text-[12px] font-medium text-ink-secondary tabular-nums">
-                    {formatUSD(flow.resumen_ventas.total_facturado_usd)}
+                    {flow.resumen_ventas.total_facturado_usd !== null
+                      ? formatUSD(flow.resumen_ventas.total_facturado_usd)
+                      : '—'}
                   </span>
                 </summary>
                 <div className="grid grid-cols-1 gap-3 border-t border-line-subtle bg-canvas p-4 text-[13px] tabular-nums sm:grid-cols-3">
                   <div>
                     <p className="text-[12px] font-semibold text-ink-secondary">Total facturado</p>
                     <p className="font-bold text-ink-primary">
-                      {formatUSD(flow.resumen_ventas.total_facturado_usd)}
+                      {flow.resumen_ventas.total_facturado_usd !== null
+                        ? formatUSD(flow.resumen_ventas.total_facturado_usd)
+                        : '—'}
                     </p>
                     <p className="text-[12px] text-ink-secondary">
-                      {formatVES(flow.resumen_ventas.total_facturado_ves)}
+                      {flow.resumen_ventas.total_facturado_ves !== null
+                        ? formatVES(flow.resumen_ventas.total_facturado_ves)
+                        : '—'}
                     </p>
                   </div>
                   <div>
                     <p className="text-[12px] font-semibold text-ink-secondary">IVA del turno</p>
                     <p className="font-bold text-ink-primary">
-                      {formatUSD(flow.resumen_ventas.total_iva_usd)}
+                      {flow.resumen_ventas.total_iva_usd !== null
+                        ? formatUSD(flow.resumen_ventas.total_iva_usd)
+                        : '—'}
                     </p>
                     <p className="text-[12px] text-ink-secondary">
-                      {formatVES(flow.resumen_ventas.total_iva_ves)}
+                      {flow.resumen_ventas.total_iva_ves !== null
+                        ? formatVES(flow.resumen_ventas.total_iva_ves)
+                        : '—'}
                     </p>
                   </div>
                   <div>
                     <p className="text-[12px] font-semibold text-ink-secondary">IGTF del turno</p>
                     <p className="font-bold text-ink-primary">
-                      {formatUSD(flow.resumen_ventas.total_igtf_usd)}
+                      {flow.resumen_ventas.total_igtf_usd !== null
+                        ? formatUSD(flow.resumen_ventas.total_igtf_usd)
+                        : '—'}
                     </p>
                     <p className="text-[12px] text-ink-secondary">
-                      {formatVES(flow.resumen_ventas.total_igtf_ves)}
+                      {flow.resumen_ventas.total_igtf_ves !== null
+                        ? formatVES(flow.resumen_ventas.total_igtf_ves)
+                        : '—'}
                     </p>
                   </div>
                 </div>
               </details>
             </>
+            )
           ) : (
             <StateView
               kind="warning"
@@ -1043,21 +1104,32 @@ export function CashRegisterView({
                                     Ticket
                                   </Button>
                                   {canVoidSale && s.estado === 'completada' && (
-                                    <Button
-                                      variant="danger"
-                                      size="sm"
-                                      className="min-h-[40px]"
-                                      aria-label={`Anular venta ${s.numero_venta}`}
-                                      leftIcon={<BanIcon size={16} />}
-                                      onClick={() => {
-                                        setVoidTarget(s);
-                                        setVoidReason('');
-                                        setVoidError(null);
-                                        setVoidFieldErrors({});
-                                      }}
-                                    >
-                                      Anular
-                                    </Button>
+                                    <>
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        className="min-h-[40px]"
+                                        aria-label={`Devoluciones y notas de ${s.numero_venta}`}
+                                        onClick={() => setAdjustTarget(s)}
+                                      >
+                                        NC / ND
+                                      </Button>
+                                      <Button
+                                        variant="danger"
+                                        size="sm"
+                                        className="min-h-[40px]"
+                                        aria-label={`Anular venta ${s.numero_venta}`}
+                                        leftIcon={<BanIcon size={16} />}
+                                        onClick={() => {
+                                          setVoidTarget(s);
+                                          setVoidReason('');
+                                          setVoidError(null);
+                                          setVoidFieldErrors({});
+                                        }}
+                                      >
+                                        Anular
+                                      </Button>
+                                    </>
                                   )}
                                 </div>
                               </td>
@@ -1195,6 +1267,7 @@ export function CashRegisterView({
           </div>
         </section>
       )}
+      </div>
 
       {/* Modal Movimiento Manual */}
       <FormModal
@@ -1283,7 +1356,7 @@ export function CashRegisterView({
           <InputField
             label="Efectivo contado (Bs)"
             hint={
-              flow
+              flow && !isBlindClose && flow.totales_ves.efectivo_esperado !== null
                 ? `Esperado: ${formatVES(flow.totales_ves.efectivo_esperado)}`
                 : 'Ingresa el conteo físico en bolívares'
             }
@@ -1302,7 +1375,7 @@ export function CashRegisterView({
           <InputField
             label="Efectivo contado (USD)"
             hint={
-              flow
+              flow && !isBlindClose && flow.totales_usd.efectivo_esperado !== null
                 ? `Esperado: ${formatUSD(flow.totales_usd.efectivo_esperado)}`
                 : 'Ingresa el conteo físico en dólares'
             }
@@ -1392,14 +1465,53 @@ export function CashRegisterView({
             : undefined
         }
         headerBadge={
-          <StatusBadge variant={summaryHasVariance ? 'warning' : 'success'}>
-            {summaryHasVariance ? 'Con diferencia' : 'Cuadrada'}
+          <StatusBadge
+            variant={
+              closedSummary?.cierre_ciego_activo
+                ? 'info'
+                : summaryHasVariance
+                  ? 'warning'
+                  : 'success'
+            }
+          >
+            {closedSummary?.cierre_ciego_activo
+              ? 'Registrado'
+              : summaryHasVariance
+                ? 'Con diferencia'
+                : 'Cuadrada'}
           </StatusBadge>
         }
         onClose={() => setClosedSummary(null)}
         maxWidthClass="max-w-[520px]"
       >
         <div className="space-y-3 p-5 tabular-nums">
+          {closedSummary?.cierre_ciego_activo ? (
+            <div className="space-y-3">
+              <div
+                role="status"
+                className="rounded-lg border border-status-info-border bg-status-info-bg p-3.5 text-[13px] text-status-info"
+              >
+                <p className="font-bold">Cierre ciego registrado</p>
+                <p className="mt-0.5">
+                  Tu conteo físico fue guardado. El supervisor o administrador revisará el saldo esperado y las posibles diferencias.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-line-subtle bg-canvas p-3.5 text-[13px]">
+                  <p className="font-semibold text-ink-secondary">Bolívares contados (VES)</p>
+                  <p className="mt-1 text-[16px] font-bold text-ink-primary">
+                    {formatVES(closedSummary.sesion.efectivo_contado_ves ?? '0.00')}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-line-subtle bg-canvas p-3.5 text-[13px]">
+                  <p className="font-semibold text-ink-secondary">Dólares contados (USD)</p>
+                  <p className="mt-1 text-[16px] font-bold text-ink-primary">
+                    {formatUSD(closedSummary.sesion.efectivo_contado_usd ?? '0.00')}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-lg border border-line-subtle bg-canvas p-3.5 text-[13px]">
               <p className="font-semibold text-ink-secondary">Bolívares (VES)</p>
@@ -1409,9 +1521,11 @@ export function CashRegisterView({
               <p className="text-ink-secondary">
                 Contado: <strong className="text-ink-primary">{formatVES(closedSummary?.sesion.efectivo_contado_ves ?? '0.00')}</strong>
               </p>
-              <p className={`mt-1 font-bold ${decIsZero(summaryDiffVes, 2) ? 'text-status-success' : 'text-status-warning'}`}>
-                Diferencia: {formatDiffText(summaryDiffVes, 'VES')}
-              </p>
+              {summaryDiffVes !== null && (
+                <p className={`mt-1 font-bold ${decIsZero(summaryDiffVes, 2) ? 'text-status-success' : 'text-status-warning'}`}>
+                  Diferencia: {formatDiffText(summaryDiffVes, 'VES')}
+                </p>
+              )}
             </div>
             <div className="rounded-lg border border-line-subtle bg-canvas p-3.5 text-[13px]">
               <p className="font-semibold text-ink-secondary">Dólares (USD)</p>
@@ -1421,11 +1535,14 @@ export function CashRegisterView({
               <p className="text-ink-secondary">
                 Contado: <strong className="text-ink-primary">{formatUSD(closedSummary?.sesion.efectivo_contado_usd ?? '0.00')}</strong>
               </p>
-              <p className={`mt-1 font-bold ${decIsZero(summaryDiffUsd, 2) ? 'text-status-success' : 'text-status-warning'}`}>
-                Diferencia: {formatDiffText(summaryDiffUsd, 'USD')}
-              </p>
+              {summaryDiffUsd !== null && (
+                <p className={`mt-1 font-bold ${decIsZero(summaryDiffUsd, 2) ? 'text-status-success' : 'text-status-warning'}`}>
+                  Diferencia: {formatDiffText(summaryDiffUsd, 'USD')}
+                </p>
+              )}
             </div>
           </div>
+          )}
 
           {closedSummary?.sesion.notas_cierre && (
             <div className="rounded-md border border-line-subtle bg-surface p-3 text-[13px]">
@@ -1487,6 +1604,13 @@ export function CashRegisterView({
       </FormModal>
 
       <ReceiptPreviewModal sale={receiptSale} onClose={() => setReceiptSale(null)} />
+
+      <SaleAdjustmentsModal
+        sale={adjustTarget}
+        terminalCode={terminalCode}
+        onClose={() => setAdjustTarget(null)}
+        onUpdated={() => void loadAll({ silent: true })}
+      />
     </div>
   );
 }

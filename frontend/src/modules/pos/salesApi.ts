@@ -13,6 +13,7 @@ export interface CreateSalePayload {
   modo_tarifa: PriceMode;
   expected_exchange_rate: string;
   ticket_en_espera_id?: number | null;
+  presupuesto_id?: number | null;
   items: Array<{
     producto_id: number;
     cantidad: string;
@@ -24,12 +25,16 @@ export interface CreateSalePayload {
     moneda: 'VES' | 'USD';
     monto: string;
     referencia?: string | null;
+    banco_codigo?: string | null;
+    dato_pagador?: string | null;
   }>;
   vueltos: Array<{
     metodo_pago: PaymentMethod;
     moneda: 'VES' | 'USD';
     monto: string;
     referencia?: string | null;
+    banco_codigo?: string | null;
+    dato_pagador?: string | null;
   }>;
 }
 

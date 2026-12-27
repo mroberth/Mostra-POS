@@ -55,4 +55,26 @@ HTML;
         $this->expectException(InvalidArgumentException::class);
         ExchangeRateService::parseStrictRate('99999999999.0000');
     }
+
+    public function testEvaluateRateFreshnessFlagsStaleRateAfterThreshold(): void
+    {
+        $now = new \DateTimeImmutable('2026-12-25 18:00:00');
+
+        $fresh = ExchangeRateService::evaluateRateFreshness(
+            ['tasa_ves' => '50.0000', 'creado_en' => '2026-12-25 06:00:00'],
+            24,
+            $now,
+        );
+        self::assertSame(12, $fresh['horas_sin_actualizar']);
+        self::assertSame(24, $fresh['umbral_alerta_horas']);
+        self::assertFalse($fresh['esta_vencida']);
+
+        $stale = ExchangeRateService::evaluateRateFreshness(
+            ['tasa_ves' => '50.0000', 'creado_en' => '2026-12-24 16:00:00'],
+            24,
+            $now,
+        );
+        self::assertSame(26, $stale['horas_sin_actualizar']);
+        self::assertTrue($stale['esta_vencida']);
+    }
 }

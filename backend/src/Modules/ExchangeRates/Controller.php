@@ -8,6 +8,7 @@ use PosCore\Core\Audit\AuditLogger;
 use PosCore\Core\Database\Connection;
 use PosCore\Core\Http\Request;
 use PosCore\Core\Http\Response;
+use PosCore\Modules\Settings\SettingsRepository;
 
 function buildExchangeRateService(): ExchangeRateService
 {
@@ -17,6 +18,7 @@ function buildExchangeRateService(): ExchangeRateService
         rateRepo: new ExchangeRateRepository($pdo),
         auditLogger: new AuditLogger($pdo),
         bcvFetcher: new BcvRateFetcher(),
+        settingsRepo: new SettingsRepository($pdo),
     );
 }
 

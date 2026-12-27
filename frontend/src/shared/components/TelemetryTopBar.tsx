@@ -1,7 +1,7 @@
 import type { ScannerConnectionState } from '../scanning/useBarcodeScanner';
 import { formatRateBCV } from '../utils/money';
 import { Button } from './Button';
-import { LogOutIcon, MenuIcon, MonitorIcon, MoonIcon, RefreshIcon, SunIcon } from './Icons';
+import { HelpCircleIcon, LogOutIcon, MenuIcon, MonitorIcon, MoonIcon, RefreshIcon, SunIcon } from './Icons';
 import { StatusBadge, type StatusBadgeVariant } from './StatusBadge';
 
 export type LanConnectionStatus = 'checking' | 'online' | 'degraded' | 'offline';
@@ -10,6 +10,9 @@ export interface TelemetryTopBarProps {
   terminalCode?: string;
   merchantName?: string | null;
   activeBcvRate?: string | null;
+  bcvRateStale?: boolean;
+  bcvRateStaleHours?: number | null;
+  onClickBcvRate?: () => void;
   userName?: string | null;
   userRoleLabel?: string | null;
   connectionStatus: LanConnectionStatus;
@@ -18,6 +21,7 @@ export interface TelemetryTopBarProps {
   statusDetail: string;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
+  onOpenHelp?: () => void;
   onRefreshHealth: () => void;
   onToggleSidebar?: () => void;
   onLogout?: () => void;
@@ -50,6 +54,9 @@ export function TelemetryTopBar({
   terminalCode = 'CAJA-01',
   merchantName = null,
   activeBcvRate = null,
+  bcvRateStale = false,
+  bcvRateStaleHours = null,
+  onClickBcvRate,
   userName = null,
   userRoleLabel = null,
   connectionStatus,
@@ -58,6 +65,7 @@ export function TelemetryTopBar({
   statusDetail,
   theme = 'light',
   onToggleTheme,
+  onOpenHelp,
   onRefreshHealth,
   onToggleSidebar,
   onLogout,
@@ -92,10 +100,25 @@ export function TelemetryTopBar({
         </span>
 
         {activeBcvRate && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-line-subtle bg-brand-tint px-2 py-1 text-[12px] font-semibold text-ink-primary tabular-nums">
-            <span className="text-ink-secondary">BCV</span>
+          <button
+            type="button"
+            onClick={onClickBcvRate}
+            title={
+              bcvRateStale
+                ? `Tasa BCV con ${bcvRateStaleHours ?? 24} h sin actualizar. El BCV suele publicar a las 4:00 p. m. Pulsa para revisarla.`
+                : 'Tasa oficial BCV vigente. Pulsa para gestionar.'
+            }
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm border px-2 py-1 text-[12px] font-semibold tabular-nums transition-colors ${
+              bcvRateStale
+                ? 'border-status-warning-border bg-status-warning-bg text-status-warning'
+                : 'border-line-subtle bg-brand-tint text-ink-primary'
+            }`}
+          >
+            <span className={bcvRateStale ? 'text-status-warning' : 'text-ink-secondary'}>
+              {bcvRateStale ? 'BCV!' : 'BCV'}
+            </span>
             <span>{formatRateBCV(activeBcvRate)}</span>
-          </span>
+          </button>
         )}
       </div>
 
@@ -163,6 +186,20 @@ export function TelemetryTopBar({
           >
             {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
           </button>
+        )}
+
+        {onOpenHelp && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onOpenHelp}
+            aria-label="Abrir ayuda de esta pantalla (F1)"
+            title="Ayuda y recorrido guiado (F1)"
+            className="min-h-[44px] min-w-[44px] px-2.5 xl:px-3"
+            leftIcon={<HelpCircleIcon size={16} />}
+          >
+            <span className="hidden xl:inline">Ayuda</span>
+          </Button>
         )}
 
         <Button

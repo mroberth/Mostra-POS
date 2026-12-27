@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { HelpTip } from '../../shared/help';
 import {
   Button,
   DialogShell,
@@ -7,8 +8,10 @@ import {
   TrashIcon,
 } from '../../shared/components';
 import { decIsPositive, decRound, decToUsd } from '../../shared/utils/decimal';
+import { VENEZUELAN_BANKS } from '../../shared/utils/banksVe';
 import { formatRateBCV, formatUSD, formatVES } from '../../shared/utils/money';
 import { calculatePaymentTotals } from './posMath';
+import { buildChangeSuggestions, type CashRoundingStep } from './changeSuggester';
 import {
   PAYMENT_METHODS_META,
   type PaymentEntry,
@@ -22,6 +25,9 @@ export interface PaymentModalProps {
   bcvRate: string;
   igtfEnabled: boolean;
   igtfRatePercent: string;
+  roundingStepVes?: CashRoundingStep;
+  availableDrawerUsd?: string | null;
+  paymentMethodOrder?: PaymentMethod[];
   isSubmitting: boolean;
   errorMessage: string | null;
   onClose: () => void;
@@ -45,6 +51,9 @@ export function PaymentModal({
   bcvRate,
   igtfEnabled,
   igtfRatePercent,
+  roundingStepVes = 0,
+  availableDrawerUsd = null,
+  paymentMethodOrder,
   isSubmitting,
   errorMessage,
   onClose,
@@ -52,6 +61,13 @@ export function PaymentModal({
 }: PaymentModalProps) {
   const [payments, setPayments] = useState<PaymentEntry[]>([]);
   const [changes, setChanges] = useState<PaymentEntry[]>([]);
+
+  const orderedQuickMethods = useMemo<PaymentMethod[]>(() => {
+    const base: PaymentMethod[] = paymentMethodOrder && paymentMethodOrder.length > 0
+      ? paymentMethodOrder.filter((m): m is PaymentMethod => m in PAYMENT_METHODS_META)
+      : ['efectivo_usd', 'efectivo_ves', 'pago_movil', 'debito'];
+    return base.slice(0, 4);
+  }, [paymentMethodOrder]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -82,6 +98,28 @@ export function PaymentModal({
       ),
     [totalBeforeIgtfUsd, totalBeforeIgtfVes, bcvRate, payments, changes, igtfEnabled, igtfRatePercent],
   );
+
+  const changeSuggestions = useMemo(() => {
+    if (!summary.hasUnassignedChange) return [];
+    return buildChangeSuggestions({
+      unassignedVes: summary.unassignedChangeVes,
+      bcvRate,
+      roundingStepVes,
+      availableDrawerUsd,
+    });
+  }, [summary.hasUnassignedChange, summary.unassignedChangeVes, bcvRate, roundingStepVes, availableDrawerUsd]);
+
+  const applySuggestion = (legs: Array<{ metodo_pago: 'efectivo_usd' | 'efectivo_ves'; moneda: 'USD' | 'VES'; monto: string }>) => {
+    setChanges(
+      legs.map((leg) => ({
+        id: nextId('chg'),
+        metodo_pago: leg.metodo_pago,
+        moneda: leg.moneda,
+        monto: leg.monto,
+        referencia: '',
+      })),
+    );
+  };
 
   const addPayment = (method: PaymentMethod = 'efectivo_usd') => {
     const meta = PAYMENT_METHODS_META[method];
@@ -254,7 +292,10 @@ export function PaymentModal({
               </p>
             </div>
             <div>
-              <p className="text-[11px] font-semibold text-ink-secondary">IGTF calculado</p>
+              <p className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-ink-secondary">
+                <span>IGTF calculado</span>
+                <HelpTip termId="igtf" />
+              </p>
               <p className="text-[18px] font-bold text-ink-primary tabular-nums">
                 {formatUSD(summary.igtfUsd)}
               </p>
@@ -267,7 +308,7 @@ export function PaymentModal({
           {/* Atajos de pago rápido 1 toque */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] font-semibold text-ink-secondary">Pago exacto:</span>
-            {(['efectivo_usd', 'efectivo_ves', 'pago_movil', 'debito'] as PaymentMethod[]).map(
+            {orderedQuickMethods.map(
               (m) => (
                 <button
                   key={m}
@@ -363,6 +404,45 @@ export function PaymentModal({
                         <TrashIcon size={16} />
                       </button>
                     </div>
+
+                    {(row.metodo_pago === 'pago_movil' || row.metodo_pago === 'zelle') && (
+                      <div className="grid grid-cols-1 gap-2 border-t border-line-subtle pt-2 sm:col-span-12 sm:grid-cols-2">
+                        {row.metodo_pago === 'pago_movil' && (
+                          <select
+                            aria-label={`Banco emisor del pago ${idx + 1}`}
+                            value={row.banco_codigo ?? ''}
+                            onChange={(e) =>
+                              updatePayment(row.id, { banco_codigo: e.target.value })
+                            }
+                            className="min-h-[40px] rounded-md border border-line-strong bg-surface px-2.5 text-[12px] text-ink-primary"
+                          >
+                            <option value="">Banco emisor (opcional)</option>
+                            {VENEZUELAN_BANKS.map((bank) => (
+                              <option key={bank.code} value={bank.code}>
+                                {bank.code} - {bank.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <input
+                          type="text"
+                          aria-label={`Datos del pagador ${idx + 1}`}
+                          value={row.dato_pagador ?? ''}
+                          onChange={(e) =>
+                            updatePayment(row.id, { dato_pagador: e.target.value })
+                          }
+                          maxLength={100}
+                          placeholder={
+                            row.metodo_pago === 'pago_movil'
+                              ? 'Tel. o CI del pagador (opcional)'
+                              : 'Titular o correo Zelle (opcional)'
+                          }
+                          className={`min-h-[40px] rounded-md border border-line-strong bg-surface px-2.5 text-[12px] text-ink-primary ${
+                            row.metodo_pago === 'zelle' ? 'sm:col-span-2' : ''
+                          }`}
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -405,12 +485,28 @@ export function PaymentModal({
             </div>
 
             {summary.hasUnassignedChange && (
-              <p
-                role="alert"
-                className="rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2 text-[12px] font-medium text-status-warning"
-              >
-                Asigna el vuelto pendiente en USD o Bs antes de confirmar la venta para mantener el arqueo exacto.
-              </p>
+              <div className="space-y-2 rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2.5 text-[12px] font-medium text-status-warning">
+                <p role="alert">
+                  Asigna el vuelto pendiente en USD o Bs antes de confirmar la venta para mantener el arqueo exacto.
+                </p>
+                {changeSuggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold">Sugerencia rápida:</span>
+                    {changeSuggestions.map((sug) => (
+                      <button
+                        key={sug.id}
+                        type="button"
+                        onClick={() => applySuggestion(sug.legs)}
+                        title={sug.detail ?? sug.label}
+                        className="min-h-[34px] cursor-pointer rounded-md border border-line-strong bg-surface px-2.5 py-1 text-[12px] font-semibold text-ink-primary tabular-nums transition-colors hover:bg-brand-tint"
+                      >
+                        {sug.label}
+                        {sug.detail ? ` (${sug.detail})` : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
             {summary.excessiveChange && (

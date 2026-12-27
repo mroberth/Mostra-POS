@@ -114,4 +114,69 @@ final class CashRegisterFlowTest extends TestCase
             self::assertArrayHasKey('monto', $err, "Debio rechazar '$bad'");
         }
     }
+
+    public function testBlindClosingMasksExpectedTotalsOnlyForCashier(): void
+    {
+        $flow = [
+            'sesion' => [
+                'id' => 1,
+                'efectivo_esperado_ves' => '4000.00',
+                'efectivo_esperado_usd' => '100.00',
+            ],
+            'resumen_ventas' => [
+                'ventas_completadas' => 5,
+                'ventas_anuladas' => 1,
+                'total_facturado_usd' => '150.00',
+                'total_facturado_ves' => '7500.00',
+                'total_iva_usd' => '10.00',
+                'total_iva_ves' => '500.00',
+                'total_igtf_usd' => '0.00',
+                'total_igtf_ves' => '0.00',
+            ],
+            'flujo_por_metodo' => [
+                ['moneda' => 'USD', 'metodo_pago' => 'efectivo_usd', 'monto_neto' => '100.00'],
+            ],
+            'totales_ves' => [
+                'efectivo_inicial' => '1000.00',
+                'ventas_efectivo_entradas' => '3000.00',
+                'ventas_efectivo_salidas' => '0.00',
+                'ventas_efectivo_neto' => '3000.00',
+                'ingresos_manuales' => '0.00',
+                'egresos_manuales' => '0.00',
+                'efectivo_esperado' => '4000.00',
+                'otros_metodos_neto' => '0.00',
+                'total_neto_moneda' => '3000.00',
+            ],
+            'totales_usd' => [
+                'efectivo_inicial' => '20.00',
+                'ventas_efectivo_entradas' => '80.00',
+                'ventas_efectivo_salidas' => '0.00',
+                'ventas_efectivo_neto' => '80.00',
+                'ingresos_manuales' => '0.00',
+                'egresos_manuales' => '0.00',
+                'efectivo_esperado' => '100.00',
+                'otros_metodos_neto' => '50.00',
+                'total_neto_moneda' => '130.00',
+            ],
+        ];
+
+        $masked = CashRegisterService::maskFlowForBlindClosing($flow, true, 'cajero');
+        self::assertTrue($masked['cierre_ciego_activo']);
+        self::assertNull($masked['sesion']['efectivo_esperado_ves']);
+        self::assertNull($masked['sesion']['efectivo_esperado_usd']);
+        self::assertNull($masked['totales_ves']['efectivo_esperado']);
+        self::assertNull($masked['totales_usd']['efectivo_esperado']);
+        self::assertSame([], $masked['flujo_por_metodo']);
+        self::assertNull($masked['resumen_ventas']['total_facturado_usd']);
+        self::assertNull($masked['resumen_ventas']['total_facturado_ves']);
+        self::assertSame(5, $masked['resumen_ventas']['ventas_completadas']);
+
+        $supervisorView = CashRegisterService::maskFlowForBlindClosing($flow, true, 'supervisor');
+        self::assertFalse($supervisorView['cierre_ciego_activo']);
+        self::assertSame('4000.00', $supervisorView['totales_ves']['efectivo_esperado']);
+
+        $disabledView = CashRegisterService::maskFlowForBlindClosing($flow, false, 'cajero');
+        self::assertFalse($disabledView['cierre_ciego_activo']);
+        self::assertSame('100.00', $disabledView['totales_usd']['efectivo_esperado']);
+    }
 }

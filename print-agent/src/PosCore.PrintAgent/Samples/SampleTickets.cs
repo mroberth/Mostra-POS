@@ -21,6 +21,7 @@ public static class SampleTickets
         var json = """
         {
           "tipo": "ticket_venta",
+          "estado_fiscal": "ninguno",
           "numero_venta": "V-00001842",
           "fecha_emision": "2026-12-23 11:05:42",
           "terminal_codigo": "CAJA-01",
@@ -59,10 +60,26 @@ public static class SampleTickets
               "exento": false
             }
           ],
+          "desglose_iva": [
+            {
+              "tasa": "0.0000",
+              "base_ves": "4268.07",
+              "impuesto_ves": "0.00",
+              "exento": true
+            },
+            {
+              "tasa": "16.0000",
+              "base_ves": "6164.99",
+              "impuesto_ves": "986.40",
+              "exento": false
+            }
+          ],
           "totales": {
             "subtotal_ves": "10433.06",
             "descuento_ves": "0.00",
             "impuesto_iva_ves": "986.40",
+            "base_igtf_ves": "9484.60",
+            "tasa_igtf": "3.00",
             "igtf_ves": "284.54",
             "total_ves": "11704.00",
             "total_usd": "12.34"
@@ -79,7 +96,9 @@ public static class SampleTickets
               "metodo_pago": "pago_movil",
               "moneda": "VES",
               "monto": "2500.00",
-              "referencia": "884422"
+              "referencia": "884422",
+              "banco_codigo": "0102",
+              "dato_pagador": "0412-5550199"
             },
             {
               "tipo_operacion": "vuelto",

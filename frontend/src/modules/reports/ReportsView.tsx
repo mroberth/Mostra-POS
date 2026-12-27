@@ -276,7 +276,7 @@ export function ReportsView() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="print:hidden" data-print-hide>
+      <div className="print:hidden" data-print-hide data-tour="reports-header">
         <ScreenHeader
           title="Reportes administrativos"
           subtitle="Ventas por factura y ganancias calculadas con el costo guardado en cada venta."

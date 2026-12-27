@@ -29,6 +29,12 @@ public sealed class PrintRequestEnvelope
     [JsonPropertyName("numero_documento")]
     public string? NumeroDocumento { get; set; }
 
+    [JsonPropertyName("estado_fiscal")]
+    public string? EstadoFiscal { get; set; }
+
+    [JsonPropertyName("numero_factura_fiscal")]
+    public string? NumeroFacturaFiscal { get; set; }
+
     [JsonPropertyName("fecha_emision")]
     public string? FechaEmision { get; set; }
 
@@ -61,6 +67,9 @@ public sealed class PrintRequestEnvelope
 
     [JsonPropertyName("items")]
     public List<ReceiptItem>? Items { get; set; }
+
+    [JsonPropertyName("desglose_iva")]
+    public List<VatBreakdownItem>? DesgloseIva { get; set; }
 
     [JsonPropertyName("totales")]
     public ReceiptTotals? Totales { get; set; }
@@ -187,6 +196,21 @@ public sealed class ReceiptItem
     public bool Exento { get; set; }
 }
 
+public sealed class VatBreakdownItem
+{
+    [JsonPropertyName("tasa")]
+    public JsonElement? Tasa { get; set; }
+
+    [JsonPropertyName("base_ves")]
+    public JsonElement? BaseVes { get; set; }
+
+    [JsonPropertyName("impuesto_ves")]
+    public JsonElement? ImpuestoVes { get; set; }
+
+    [JsonPropertyName("exento")]
+    public bool Exento { get; set; }
+}
+
 public sealed class ReceiptTotals
 {
     [JsonPropertyName("subtotal_ves")]
@@ -197,6 +221,12 @@ public sealed class ReceiptTotals
 
     [JsonPropertyName("impuesto_iva_ves")]
     public JsonElement? ImpuestoIvaVes { get; set; }
+
+    [JsonPropertyName("base_igtf_ves")]
+    public JsonElement? BaseIgtfVes { get; set; }
+
+    [JsonPropertyName("tasa_igtf")]
+    public JsonElement? TasaIgtf { get; set; }
 
     [JsonPropertyName("igtf_ves")]
     public JsonElement? IgtfVes { get; set; }
@@ -224,6 +254,12 @@ public sealed class ReceiptPayment
 
     [JsonPropertyName("referencia")]
     public string? Referencia { get; set; }
+
+    [JsonPropertyName("banco_codigo")]
+    public string? BancoCodigo { get; set; }
+
+    [JsonPropertyName("dato_pagador")]
+    public string? DatoPagador { get; set; }
 }
 
 public sealed class SalesSummary

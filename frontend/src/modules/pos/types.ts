@@ -26,6 +26,8 @@ export interface PaymentEntry {
   moneda: 'VES' | 'USD';
   monto: string;
   referencia: string;
+  banco_codigo?: string;
+  dato_pagador?: string;
 }
 
 export interface SaleSummaryItem {
@@ -85,6 +87,8 @@ export interface SaleDetailPayment {
   monto_equivalente_ves: string;
   aplica_igtf: boolean;
   referencia: string | null;
+  banco_codigo?: string | null;
+  dato_pagador?: string | null;
   creado_en: string;
 }
 

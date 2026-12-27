@@ -20,6 +20,13 @@ function registerSettingsRoutes(Router $router): void
     $router->get('/api/configuraciones', 'PosCore\\Modules\\Settings\\getSettingsController', [$auth]);
     $router->put('/api/configuraciones', 'PosCore\\Modules\\Settings\\updateSettingsController', [$auth, $manageSettings]);
     $router->post('/api/configuraciones/logo', 'PosCore\\Modules\\Settings\\uploadLogoController', [$auth, $manageSettings]);
+    $router->get('/api/configuraciones/respaldos/estado', 'PosCore\\Modules\\Settings\\getBackupStatusController', [$auth, $manageSettings]);
+    $router->post('/api/configuraciones/respaldos/ejecutar', 'PosCore\\Modules\\Settings\\runBackupController', [$auth, $manageSettings]);
+    $router->get('/api/configuraciones/perfiles-rubro', 'PosCore\\Modules\\Settings\\listBusinessProfilesController', [$auth]);
+    $router->post('/api/configuraciones/aplicar-perfil', 'PosCore\\Modules\\Settings\\applyBusinessProfileController', [$auth, $manageSettings]);
+
+    $router->get('/api/preferencias', 'PosCore\\Modules\\Settings\\getUserPreferencesController', [$auth]);
+    $router->put('/api/preferencias', 'PosCore\\Modules\\Settings\\updateUserPreferencesController', [$auth]);
 
     $router->get('/api/impuestos', 'PosCore\\Modules\\Settings\\listTaxesController', [$auth]);
     $router->post('/api/impuestos', 'PosCore\\Modules\\Settings\\createTaxController', [$auth, $manageSettings]);

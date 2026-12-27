@@ -14,7 +14,9 @@ import {
   DollarSignIcon,
   LayersIcon,
   PackageIcon,
+  ReceiptIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   ShoppingCartIcon,
   StateView,
   UsersIcon,
@@ -30,13 +32,32 @@ import { CatalogView } from './modules/catalog/CatalogView';
 import { InventoryView } from './modules/inventory/InventoryView';
 import { CustomersView } from './modules/pos/CustomersView';
 import { PosView } from './modules/pos/PosView';
+import { QuotesView } from './modules/pos/QuotesView';
+import type { PreparedQuoteCart } from './modules/pos/quotesApi';
 import { ReportsView } from './modules/reports/ReportsView';
+import { ReceivablesView } from './modules/receivables/ReceivablesView';
+import { PurchasesView } from './modules/purchases/PurchasesView';
+import { FiscalView } from './modules/fiscal/FiscalView';
 import { ExchangeRatesView } from './modules/settings/ExchangeRatesView';
 import { SettingsView } from './modules/settings/SettingsView';
 import type { ScannerConnectionState } from './shared/scanning/useBarcodeScanner';
 import { settingsApi } from './modules/settings/settingsApi';
+import { HelpDrawer, useGuidedTour, type HelpScreenId, type UserRoleCode } from './shared/help';
+import { applyMerchantBrandTheme } from './shared/utils/brandTheme';
 
-type ActiveModuleId = 'pos' | 'cash' | 'customers' | 'catalog' | 'inventory' | 'reports' | 'rates' | 'settings';
+type ActiveModuleId =
+  | 'pos'
+  | 'quotes'
+  | 'cash'
+  | 'receivables'
+  | 'purchases'
+  | 'fiscal'
+  | 'customers'
+  | 'catalog'
+  | 'inventory'
+  | 'reports'
+  | 'rates'
+  | 'settings';
 
 export function App() {
   // Salud del servidor LAN
@@ -53,17 +74,55 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [branding, setBranding] = useState<PublicBranding | null>(null);
   const [activeBcvRate, setActiveBcvRate] = useState<string | null>(null);
+  const [bcvRateStale, setBcvRateStale] = useState<boolean>(false);
+  const [bcvRateStaleHours, setBcvRateStaleHours] = useState<number | null>(null);
   const [activeModule, setActiveModule] = useState<ActiveModuleId>('pos');
   const [scannerStatus, setScannerStatus] = useState<ScannerConnectionState>('disconnected');
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [pendingQuote, setPendingQuote] = useState<PreparedQuoteCart | null>(null);
+
+  const currentRoleCode: UserRoleCode =
+    user?.rol_codigo === 'admin' || user?.rol_codigo === 'supervisor' || user?.rol_codigo === 'cajero'
+      ? user.rol_codigo
+      : 'cajero';
+  const activeHelpScreen: HelpScreenId =
+    user && activeModule !== 'receivables' && activeModule !== 'purchases' && activeModule !== 'fiscal'
+      ? activeModule
+      : user
+        ? 'pos'
+        : 'login';
+
+  const { startTour } = useGuidedTour({
+    screenId: activeHelpScreen,
+    roleCode: currentRoleCode,
+    userId: user?.id,
+  });
+
+  useEffect(() => {
+    const onHelpKey = (event: KeyboardEvent) => {
+      if (event.key === 'F1') {
+        event.preventDefault();
+        setHelpOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onHelpKey);
+    return () => window.removeEventListener('keydown', onHelpKey);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
   }, []);
 
+  useEffect(() => {
+    applyMerchantBrandTheme(branding?.marca ?? null);
+  }, [branding?.marca]);
+
   const handleLogout = useCallback((notice?: string) => {
     setAuthToken(null);
     setUser(null);
     setActiveBcvRate(null);
+    setBcvRateStale(false);
+    setBcvRateStaleHours(null);
     setBootError(null);
     setSessionNotice(typeof notice === 'string' && notice.trim() !== '' ? notice : null);
   }, []);
@@ -131,8 +190,16 @@ export function App() {
     try {
       const res = await settingsApi.getActiveRate();
       setActiveBcvRate(res.data ? res.data.tasa_ves : null);
+      setBcvRateStale(Boolean(res.data?.esta_vencida));
+      setBcvRateStaleHours(
+        typeof res.data?.horas_sin_actualizar === 'number'
+          ? res.data.horas_sin_actualizar
+          : null,
+      );
     } catch {
       setActiveBcvRate(null);
+      setBcvRateStale(false);
+      setBcvRateStaleHours(null);
     }
   }, []);
 
@@ -248,20 +315,31 @@ export function App() {
 
   if (!user) {
     return (
-      <LoginScreen
-        branding={branding}
-        connectionStatus={lanStatus}
-        latencyMs={latencyMs}
-        statusDetail={statusMessage}
-        sessionNotice={sessionNotice}
-        onDismissSessionNotice={() => setSessionNotice(null)}
-        onRefreshHealth={() => void checkLanHealth()}
-        onAuthenticated={(authenticatedUser) => {
-          setSessionNotice(null);
-          setUser(authenticatedUser);
-          setActiveModule('pos');
-        }}
-      />
+      <>
+        <LoginScreen
+          branding={branding}
+          connectionStatus={lanStatus}
+          latencyMs={latencyMs}
+          statusDetail={statusMessage}
+          sessionNotice={sessionNotice}
+          onDismissSessionNotice={() => setSessionNotice(null)}
+          onRefreshHealth={() => void checkLanHealth()}
+          onOpenHelp={() => setHelpOpen(true)}
+          onAuthenticated={(authenticatedUser) => {
+            setSessionNotice(null);
+            setHelpOpen(false);
+            setUser(authenticatedUser);
+            setActiveModule('pos');
+          }}
+        />
+        <HelpDrawer
+          isOpen={helpOpen}
+          screenId="login"
+          roleCode="cajero"
+          onClose={() => setHelpOpen(false)}
+          onStartTour={startTour}
+        />
+      </>
     );
   }
 
@@ -274,11 +352,38 @@ export function App() {
       label: 'Ventas (POS)',
       icon: <ShoppingCartIcon size={20} />,
     },
+    ...(hasPerm('ventas.crear')
+      ? [
+          {
+            id: 'quotes',
+            label: 'Presupuestos',
+            icon: <ReceiptIcon size={20} />,
+          },
+        ]
+      : []),
     {
       id: 'cash',
       label: 'Caja y arqueo',
       icon: <WalletIcon size={20} />,
     },
+    ...(hasPerm('cxc.gestionar') || hasPerm('retenciones.gestionar')
+      ? [
+          {
+            id: 'receivables',
+            label: 'Créditos y ret.',
+            icon: <ReceiptIcon size={20} />,
+          },
+        ]
+      : []),
+    ...(hasPerm('proveedores.gestionar') || hasPerm('compras.gestionar')
+      ? [
+          {
+            id: 'purchases',
+            label: 'Compras',
+            icon: <PackageIcon size={20} />,
+          },
+        ]
+      : []),
     {
       id: 'customers',
       label: 'Clientes',
@@ -311,6 +416,15 @@ export function App() {
           },
         ]
       : []),
+    ...(hasPerm('fiscal.consultar') || hasPerm('fiscal.emitir') || hasPerm('fiscal.configurar')
+      ? [
+          {
+            id: 'fiscal',
+            label: 'Fiscal SENIAT',
+            icon: <ShieldCheckIcon size={20} />,
+          },
+        ]
+      : []),
     {
       id: 'rates',
       label: 'Tasa BCV',
@@ -328,27 +442,35 @@ export function App() {
   ];
 
   return (
-    <AppShell
-      navItems={navItems}
-      activeNavId={activeModule}
-      onSelectNav={(id) => setActiveModule(id as ActiveModuleId)}
-      compactMain={activeModule === 'pos'}
-      topBarProps={{
-        terminalCode: 'CAJA-01',
-        merchantName: branding?.nombre ?? null,
-        activeBcvRate,
-        userName: user.nombre_completo,
-        userRoleLabel: user.rol_nombre,
-        connectionStatus: lanStatus,
-        scannerStatus:
-          activeModule === 'pos' || activeModule === 'catalog' ? scannerStatus : undefined,
-        latencyMs,
-        statusDetail: statusMessage,
-        theme: 'light',
-        onRefreshHealth: () => void checkLanHealth(),
-        onLogout: () => handleLogout(),
-      }}
-    >
+    <>
+      <AppShell
+        navItems={navItems}
+        activeNavId={activeModule}
+        onSelectNav={(id) => {
+          setHelpOpen(false);
+          setActiveModule(id as ActiveModuleId);
+        }}
+        compactMain={activeModule === 'pos'}
+        topBarProps={{
+          terminalCode: 'CAJA-01',
+          merchantName: branding?.nombre ?? null,
+          activeBcvRate,
+          bcvRateStale,
+          bcvRateStaleHours,
+          onClickBcvRate: () => setActiveModule('rates'),
+          userName: user.nombre_completo,
+          userRoleLabel: user.rol_nombre,
+          connectionStatus: lanStatus,
+          scannerStatus:
+            activeModule === 'pos' || activeModule === 'catalog' ? scannerStatus : undefined,
+          latencyMs,
+          statusDetail: statusMessage,
+          theme: 'light',
+          onOpenHelp: () => setHelpOpen(true),
+          onRefreshHealth: () => void checkLanHealth(),
+          onLogout: () => handleLogout(),
+        }}
+      >
       {activeModule === 'pos' && (
         <PosView
           terminalCode="CAJA-01"
@@ -356,9 +478,21 @@ export function App() {
           canDiscountManual={hasPerm('ventas.descuento_manual')}
           canOpenCash={hasPerm('caja.abrir_cerrar')}
           canViewFlow={hasPerm('caja.ver_flujo')}
+          pendingQuote={pendingQuote}
+          onPendingQuoteConsumed={() => setPendingQuote(null)}
           onRateRefresh={handleRateRefresh}
           onGoToCash={handleGoToCash}
           onScannerStatusChange={setScannerStatus}
+        />
+      )}
+
+      {activeModule === 'quotes' && hasPerm('ventas.crear') && (
+        <QuotesView
+          onLoadQuoteInPos={(prepared) => {
+            setPendingQuote(prepared);
+            setActiveModule('pos');
+          }}
+          onGoToPos={() => setActiveModule('pos')}
         />
       )}
 
@@ -371,6 +505,22 @@ export function App() {
           canVoidSale={hasPerm('ventas.anular')}
         />
       )}
+
+      {activeModule === 'receivables' &&
+        (hasPerm('cxc.gestionar') || hasPerm('retenciones.gestionar')) && (
+          <ReceivablesView
+            canManageCxc={hasPerm('cxc.gestionar')}
+            canManageRetentions={hasPerm('retenciones.gestionar')}
+          />
+        )}
+
+      {activeModule === 'purchases' &&
+        (hasPerm('proveedores.gestionar') || hasPerm('compras.gestionar')) && (
+          <PurchasesView
+            canManageSuppliers={hasPerm('proveedores.gestionar')}
+            canManagePurchases={hasPerm('compras.gestionar')}
+          />
+        )}
 
       {activeModule === 'customers' && (
         <CustomersView canManage={hasPerm('clientes.gestionar')} />
@@ -396,10 +546,22 @@ export function App() {
         isAdmin &&
         (hasPerm('reportes.flujo_detallado') || hasPerm('reportes.ganancias')) && <ReportsView />}
 
+      {activeModule === 'fiscal' &&
+        (hasPerm('fiscal.consultar') || hasPerm('fiscal.emitir') || hasPerm('fiscal.configurar')) && (
+          <FiscalView
+            canEmit={hasPerm('fiscal.emitir')}
+            canConfigure={hasPerm('fiscal.configurar')}
+          />
+        )}
+
       {activeModule === 'rates' && (
         <ExchangeRatesView
           canUpdateRate={hasPerm('tasas_cambio.actualizar')}
-          onRateChanged={(rate) => setActiveBcvRate(rate.tasa_ves)}
+          onRateChanged={(rate) => {
+            setActiveBcvRate(rate.tasa_ves);
+            setBcvRateStale(Boolean(rate.esta_vencida));
+            setBcvRateStaleHours(rate.horas_sin_actualizar ?? 0);
+          }}
         />
       )}
 
@@ -416,7 +578,16 @@ export function App() {
             onBrandingUpdated={(updated) => setBranding(updated)}
           />
         )}
-    </AppShell>
+      </AppShell>
+      <HelpDrawer
+        isOpen={helpOpen}
+        screenId={activeHelpScreen}
+        roleCode={currentRoleCode}
+        userId={user.id}
+        onClose={() => setHelpOpen(false)}
+        onStartTour={startTour}
+      />
+    </>
   );
 }
 

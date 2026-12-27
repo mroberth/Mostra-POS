@@ -485,8 +485,22 @@ ORDER BY p.moneda, p.metodo_pago;
 | `fiscal.igtf_habilitado`           | `fiscal`    | `booleano`   | `"false"`                   |
 | `fiscal.tasa_igtf`                 | `fiscal`    | `numero`     | `"3.00"`                    |
 | `pos.permitir_inventario_negativo` | `pos`       | `booleano`   | `"true"`                    |
+| `caja.cierre_ciego`                | `caja`      | `booleano`   | `"false"`                   |
+| `caja.redondeo_efectivo_ves`       | `caja`      | `numero`     | `"0"`                       |
+| `tasas.alerta_horas_vencimiento`   | `tasas`     | `numero`     | `"24"`                      |
 | `impresion.pie_ticket`             | `impresion` | `texto`      | `"Gracias por su compra"`   |
 | `impresion.columnas_ticket`        | `impresion` | `numero`     | `"42"`                      |
+
+### 4.3. Migraciones adicionales aplicadas (Fases 5, 6, 7 y 8)
+
+- `20261225000002_fase5_pagos_y_cierre_ciego.php`: agrega `banco_codigo`, `dato_pagador` e índice `idx_pagos_ref_validacion` en `pagos`, y clave `caja.cierre_ciego`.
+- `20261225000003_ope06_ope02_configuraciones.php`: agrega claves `tasas.alerta_horas_vencimiento` (`24`) y `caja.redondeo_efectivo_ves` (`0`).
+- `20261226000004_ope05_presupuestos.php`: crea `presupuestos` y `detalle_presupuestos`.
+- `20261226000005_ope04_notas_credito_debito.php`: extiende `movimientos_inventario.tipo_movimiento` con `'devolucion_cliente'` y crea `notas_credito`, `detalle_notas_credito`, `notas_debito` y `detalle_notas_debito`.
+- `20261226000006_fase6_personalizacion_marca_blanca.php`: agrega claves `perfil.*`, `marca.*` e `impresion.*`, y crea la tabla `preferencias_usuario_terminal`.
+- `20261226000007_fase7_gestion_comercial_extendida.php`: agrega `limite_credito_usd` y `dias_credito` en `clientes`; crea `cuentas_por_cobrar`, `abonos_cuentas_por_cobrar`, `proveedores`, `compras`, `detalle_compras` y `retenciones_recibidas`; y añade permisos `cxc.gestionar`, `proveedores.gestionar`, `compras.gestionar` y `retenciones.gestionar`.
+- `20261226000008_fase8a_cumplimiento_fiscal_seniat.php`: agrega claves `fiscal.modalidad_emision`, `fiscal.imprenta_*` y `fiscal.contingencia_*`; crea `series_fiscales`, `documentos_fiscales` y `transmisiones_fiscales`; añade permisos `fiscal.consultar`, `fiscal.emitir` y `fiscal.configurar`.
+- `20261226000009_fase8b_archivo_historico_fiscal.php`: agrega claves `fiscal.retencion_anos` (`10`) y `fiscal.archivo_cifrado_habilitado` (`true`), y crea `archivos_historicos_fiscales` para conservación verificable por 10 años (`AES-256-GCM` + `SHA-256`).
 
 ## 5. Desnormalizaciones Intencionales (NO eliminar)
 

@@ -54,6 +54,9 @@ final class BaseInicialSeeder extends AbstractSeed
             ['fiscal.igtf_habilitado', 'false', 'booleano', 'fiscal', 'Activa calculo de IGTF sobre pagos en divisas'],
             ['fiscal.tasa_igtf', '3.00', 'numero', 'fiscal', 'Porcentaje de IGTF aplicable a pagos en divisas'],
             ['pos.permitir_inventario_negativo', 'true', 'booleano', 'pos', 'Permite facturar con saldo <= 0 dejando bandera de auditoria'],
+            ['caja.cierre_ciego', 'false', 'booleano', 'caja', 'Oculta saldos esperados y diferencias al cajero durante el cierre de caja'],
+            ['caja.redondeo_efectivo_ves', '0', 'numero', 'caja', 'Multiplo opcional para redondear sugerencias de vuelto en efectivo Bs (0, 1, 5 o 10)'],
+            ['tasas.alerta_horas_vencimiento', '24', 'numero', 'tasas', 'Horas sin actualizar la tasa BCV antes de mostrar alerta visual no bloqueante'],
             ['impresion.pie_ticket', 'Gracias por su compra', 'texto', 'impresion', 'Mensaje final en tickets termicos'],
             ['impresion.columnas_ticket', '42', 'numero', 'impresion', 'Ancho en columnas para impresora POS-80C (80mm)'],
         ];

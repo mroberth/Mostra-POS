@@ -67,12 +67,23 @@ public static partial class ThermalFormatter
         var dsep = new string('=', cols);
 
         AddMerchantHeader(lines, doc.Comercio, cols);
+
+        var fiscalStatus = (doc.EstadoFiscal ?? "ninguno").Trim().ToLowerInvariant();
+        if (fiscalStatus != "impresa")
+        {
+            lines.Add(new FormattedLine("DOCUMENTO NO FISCAL", Align: ThermalAlign.Center, Bold: true));
+        }
+        else if (!string.IsNullOrWhiteSpace(doc.NumeroFacturaFiscal))
+        {
+            AddKvLines(lines, "Fact. Fiscal:", doc.NumeroFacturaFiscal.Trim(), cols);
+        }
+
         lines.Add(new FormattedLine(sep));
 
         AddKvLines(lines, "Ticket:", doc.NumeroVenta ?? doc.NumeroDocumento ?? "V-00000000", cols);
         if (!string.IsNullOrWhiteSpace(doc.FechaEmision))
         {
-            AddKvLines(lines, "Fecha:", doc.FechaEmision.Trim(), cols);
+            AddKvLines(lines, "Fecha/Hora:", doc.FechaEmision.Trim(), cols);
         }
 
         if (!string.IsNullOrWhiteSpace(doc.TerminalCodigo))
@@ -140,12 +151,46 @@ public static partial class ThermalFormatter
             AddKvLines(lines, "Descuento:", $"-Bs. {FormatVes(descuento)}", cols);
         }
 
-        AddKvLines(lines, "IVA:", $"Bs. {FormatVes(ParseDecimal(totals.ImpuestoIvaVes))}", cols);
+        if (doc.DesgloseIva is { Count: > 0 })
+        {
+            foreach (var bucket in doc.DesgloseIva)
+            {
+                var rate = ParseDecimal(bucket.Tasa);
+                var baseVes = ParseDecimal(bucket.BaseVes);
+                var taxVes = ParseDecimal(bucket.ImpuestoVes);
+                var isExempt = bucket.Exento || rate == 0m;
+                var rateLabel = TrimQty(decimal.Round(rate, 2, MidpointRounding.AwayFromZero));
+
+                if (isExempt)
+                {
+                    AddKvLines(lines, "Exento (E):", $"Bs. {FormatVes(baseVes)}", cols);
+                }
+                else
+                {
+                    AddKvLines(lines, $"BI ({rateLabel}%):", $"Bs. {FormatVes(baseVes)}", cols);
+                    AddKvLines(lines, $"IVA ({rateLabel}%):", $"Bs. {FormatVes(taxVes)}", cols);
+                }
+            }
+        }
+        else
+        {
+            AddKvLines(lines, "IVA:", $"Bs. {FormatVes(ParseDecimal(totals.ImpuestoIvaVes))}", cols);
+        }
 
         var igtf = ParseDecimal(totals.IgtfVes);
         if (igtf > 0m)
         {
-            AddKvLines(lines, "IGTF:", $"Bs. {FormatVes(igtf)}", cols);
+            var baseIgtf = ParseDecimal(totals.BaseIgtfVes);
+            if (baseIgtf > 0m)
+            {
+                AddKvLines(lines, "Base IGTF:", $"Bs. {FormatVes(baseIgtf)}", cols);
+            }
+
+            var igtfRate = ParseDecimal(totals.TasaIgtf);
+            var igtfLabel = igtfRate > 0m
+                ? $"IGTF ({TrimQty(decimal.Round(igtfRate, 2, MidpointRounding.AwayFromZero))}%):"
+                : "IGTF:";
+            AddKvLines(lines, igtfLabel, $"Bs. {FormatVes(igtf)}", cols);
         }
 
         lines.Add(new FormattedLine(dsep, Bold: true));
@@ -171,6 +216,11 @@ public static partial class ThermalFormatter
                     label = $"Reembolso {label}";
                 }
 
+                if (!string.IsNullOrWhiteSpace(p.BancoCodigo))
+                {
+                    label += $" [{p.BancoCodigo.Trim()}]";
+                }
+
                 if (!string.IsNullOrWhiteSpace(p.Referencia))
                 {
                     label += $" #{p.Referencia.Trim()}";
@@ -188,6 +238,14 @@ public static partial class ThermalFormatter
                 }
 
                 AddKvLines(lines, label, amtText, cols);
+
+                if (!string.IsNullOrWhiteSpace(p.DatoPagador))
+                {
+                    foreach (var w in WrapText($"  Pagador: {p.DatoPagador.Trim()}", cols))
+                    {
+                        lines.Add(new FormattedLine(w));
+                    }
+                }
             }
         }
 

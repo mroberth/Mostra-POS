@@ -86,14 +86,17 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Inyección del estado y del Sink desacoplado (PRINTER_MODE=virtual|raw)
+// Inyección del estado y del Sink desacoplado (PRINTER_MODE=virtual|raw|fiscal)
 builder.Services.AddSingleton(_ => new PrinterStateStore(initialProfile, initialEncoding));
 builder.Services.AddSingleton<IPrinterSink>(sp =>
 {
     var store = sp.GetRequiredService<PrinterStateStore>();
-    return printerMode == "raw"
-        ? new RawSink(printerDevice, store)
-        : new VirtualSink(store);
+    return printerMode switch
+    {
+        "raw" => new RawSink(printerDevice, store),
+        "fiscal" => new FiscalSink(printerDevice, store),
+        _ => new VirtualSink(store),
+    };
 });
 
 var app = builder.Build();
@@ -299,6 +302,75 @@ app.MapPost("/api/cajon", async (
         bytes_hex = Convert.ToHexString(pulseBytes),
         timestamp = DateTimeOffset.Now.ToString("O"),
     });
+});
+
+// =============================================================================
+// Endpoints opcionales para máquina fiscal TFHKA / Bixolon (SNAT/2018/0141, FIS-05)
+// =============================================================================
+app.MapPost("/api/fiscal/reporte-x", async (PrinterStateStore store, IPrinterSink sink, CancellationToken ct) =>
+{
+    if (sink is not FiscalSink fiscalSink)
+    {
+        return Results.Json(
+            new ApiErrorResponse(
+                Ok: false,
+                Codigo: "FISCAL_SINK_INACTIVE",
+                Mensaje: "Active PRINTER_MODE=fiscal para emitir Reporte X en máquina fiscal.",
+                EstadoImpresora: store.HardwareState,
+                Timestamp: DateTimeOffset.Now.ToString("O")),
+            statusCode: StatusCodes.Status409Conflict);
+    }
+
+    var result = await fiscalSink.SendReportXAsync(ct);
+    return result.Ok
+        ? Results.Ok(new { ok = true, reporte = "X", comando = TfhkaProtocol.CommandReportX, timestamp = DateTimeOffset.Now.ToString("O") })
+        : Results.Json(
+            new ApiErrorResponse(false, result.ErrorCode ?? "FISCAL_ERROR", result.ErrorMessage ?? "Error emitiendo Reporte X.", store.HardwareState, DateTimeOffset.Now.ToString("O")),
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+});
+
+app.MapPost("/api/fiscal/reporte-z", async (PrinterStateStore store, IPrinterSink sink, CancellationToken ct) =>
+{
+    if (sink is not FiscalSink fiscalSink)
+    {
+        return Results.Json(
+            new ApiErrorResponse(
+                Ok: false,
+                Codigo: "FISCAL_SINK_INACTIVE",
+                Mensaje: "Active PRINTER_MODE=fiscal para emitir Reporte Z (cierre fiscal diario).",
+                EstadoImpresora: store.HardwareState,
+                Timestamp: DateTimeOffset.Now.ToString("O")),
+            statusCode: StatusCodes.Status409Conflict);
+    }
+
+    var result = await fiscalSink.SendReportZAsync(ct);
+    return result.Ok
+        ? Results.Ok(new { ok = true, reporte = "Z", comando = TfhkaProtocol.CommandReportZ, timestamp = DateTimeOffset.Now.ToString("O") })
+        : Results.Json(
+            new ApiErrorResponse(false, result.ErrorCode ?? "FISCAL_ERROR", result.ErrorMessage ?? "Error emitiendo Reporte Z.", store.HardwareState, DateTimeOffset.Now.ToString("O")),
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+});
+
+app.MapPost("/api/fiscal/recuperar", async (PrinterStateStore store, IPrinterSink sink, CancellationToken ct) =>
+{
+    if (sink is not FiscalSink fiscalSink)
+    {
+        return Results.Json(
+            new ApiErrorResponse(
+                Ok: false,
+                Codigo: "FISCAL_SINK_INACTIVE",
+                Mensaje: "Active PRINTER_MODE=fiscal para ejecutar recuperación de máquina fiscal.",
+                EstadoImpresora: store.HardwareState,
+                Timestamp: DateTimeOffset.Now.ToString("O")),
+            statusCode: StatusCodes.Status409Conflict);
+    }
+
+    var result = await fiscalSink.RecoverHardwareAsync(ct);
+    return result.Ok
+        ? Results.Ok(new { ok = true, recuperado = true, comando = TfhkaProtocol.CommandCancelDocument, timestamp = DateTimeOffset.Now.ToString("O") })
+        : Results.Json(
+            new ApiErrorResponse(false, result.ErrorCode ?? "FISCAL_ERROR", result.ErrorMessage ?? "Error en recuperación fiscal.", store.HardwareState, DateTimeOffset.Now.ToString("O")),
+            statusCode: StatusCodes.Status503ServiceUnavailable);
 });
 
 app.MapPost("/api/simulador/estado", async (

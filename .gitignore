@@ -20,6 +20,8 @@ backend/.phpunit.cache/
 backend/storage/logs/*.log
 backend/storage/cache/*
 backend/storage/ratelimit/*
+backend/storage/backups/*
+backend/storage/migrations/*
 backend/public/uploads/*
 !backend/storage/**/.gitkeep
 !backend/public/uploads/**/.gitkeep

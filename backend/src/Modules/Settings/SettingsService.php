@@ -24,9 +24,9 @@ final class SettingsService
     ) {}
 
     /**
-     * Identidad publica del comercio (para Login y barra de telemetria).
+     * Identidad publica del comercio (para Login, tema dinamico y barra de telemetria).
      *
-     * @return array{nombre: string, rif: string, ruta_logo: string|null}
+     * @return array<string, mixed>
      */
     public function getPublicBranding(): array
     {
@@ -34,12 +34,44 @@ final class SettingsService
             'comercio.nombre',
             'comercio.rif',
             'comercio.ruta_logo',
+            'perfil.rubro',
+            'perfil.moneda_protagonista',
+            'marca.usar_paleta_personalizada',
+            'marca.color_primario',
+            'marca.color_acento',
+            'marca.color_interactivo',
         ]);
+
+        $useCustom = self::castValue($map['marca.usar_paleta_personalizada'] ?? 'false', 'booleano') === true;
+        $primary = $map['marca.color_primario'] ?? BrandThemeValidator::DEFAULT_PRIMARY;
+        $accent = $map['marca.color_acento'] ?? BrandThemeValidator::DEFAULT_ACCENT;
+        $interactive = $map['marca.color_interactivo'] ?? BrandThemeValidator::DEFAULT_INTERACTIVE;
+
+        try {
+            $palette = BrandThemeValidator::evaluatePalette($primary, $accent, $interactive);
+        } catch (InvalidArgumentException) {
+            $palette = BrandThemeValidator::evaluatePalette(
+                BrandThemeValidator::DEFAULT_PRIMARY,
+                BrandThemeValidator::DEFAULT_ACCENT,
+                BrandThemeValidator::DEFAULT_INTERACTIVE,
+            );
+            $useCustom = false;
+        }
 
         return [
             'nombre' => $map['comercio.nombre'] ?? 'Mostra',
             'rif' => $map['comercio.rif'] ?? '',
             'ruta_logo' => $map['comercio.ruta_logo'] ?? null,
+            'perfil_rubro' => $map['perfil.rubro'] ?? 'general',
+            'moneda_protagonista' => ($map['perfil.moneda_protagonista'] ?? 'USD') === 'VES' ? 'VES' : 'USD',
+            'marca' => [
+                'usar_paleta_personalizada' => $useCustom && $palette['cumple_wcag_aa'],
+                'color_primario' => $palette['color_primario'],
+                'color_acento' => $palette['color_acento'],
+                'color_interactivo' => $palette['color_interactivo'],
+                'fg_primario' => $palette['fg_primario'],
+                'fg_acento' => $palette['fg_acento'],
+            ],
         ];
     }
 
@@ -59,8 +91,25 @@ final class SettingsService
             'comercio.ruta_logo',
             'fiscal.igtf_habilitado',
             'fiscal.tasa_igtf',
+            'caja.cierre_ciego',
+            'caja.redondeo_efectivo_ves',
+            'tasas.alerta_horas_vencimiento',
             'impresion.pie_ticket',
             'impresion.columnas_ticket',
+            'impresion.logo_termico_escpos',
+            'impresion.bloques_ticket',
+            'impresion.qr_url',
+            'impresion.qr_etiqueta',
+            'impresion.garantias_categoria',
+            'perfil.rubro',
+            'perfil.moneda_protagonista',
+            'perfil.permitir_fraccionados',
+            'perfil.manejar_garantia_seriales',
+            'perfil.atajos_sugeridos',
+            'marca.usar_paleta_personalizada',
+            'marca.color_primario',
+            'marca.color_acento',
+            'marca.color_interactivo',
         ];
 
         foreach ($rows as $row) {
@@ -136,6 +185,25 @@ final class SettingsService
 
         if ($errors !== []) {
             throw new ValidationException('Algunos parametros de configuracion no son validos.', $errors);
+        }
+
+        // Validacion cruzada de contraste WCAG AA si se activa o modifica paleta personalizada (PER-02)
+        $touchesBrand = array_key_exists('marca.usar_paleta_personalizada', $validated)
+            || array_key_exists('marca.color_primario', $validated)
+            || array_key_exists('marca.color_acento', $validated)
+            || array_key_exists('marca.color_interactivo', $validated);
+        if ($touchesBrand) {
+            $useCustom = ($validated['marca.usar_paleta_personalizada'] ?? $beforeValues['marca.usar_paleta_personalizada'] ?? 'false') === 'true';
+            $primary = (string) ($validated['marca.color_primario'] ?? $beforeValues['marca.color_primario'] ?? BrandThemeValidator::DEFAULT_PRIMARY);
+            $accent = (string) ($validated['marca.color_acento'] ?? $beforeValues['marca.color_acento'] ?? BrandThemeValidator::DEFAULT_ACCENT);
+            $interactive = (string) ($validated['marca.color_interactivo'] ?? $beforeValues['marca.color_interactivo'] ?? BrandThemeValidator::DEFAULT_INTERACTIVE);
+            $evaluation = BrandThemeValidator::evaluatePalette($primary, $accent, $interactive);
+            if ($useCustom && !$evaluation['cumple_wcag_aa']) {
+                throw new ValidationException(
+                    'La paleta personalizada no cumple con el contraste minimo WCAG AA.',
+                    $evaluation['errores'],
+                );
+            }
         }
 
         $removedLogoPath = null;
@@ -537,11 +605,62 @@ final class SettingsService
                 return (string) $cols;
             }
 
+            if ($key === 'tasas.alerta_horas_vencimiento') {
+                if (preg_match('/^\d+$/', $str) !== 1) {
+                    throw new InvalidArgumentException('El umbral de alerta debe ser un numero entero de horas entre 1 y 168.');
+                }
+                $hours = (int) $str;
+                if ($hours < 1 || $hours > 168) {
+                    throw new InvalidArgumentException('El umbral de alerta debe estar entre 1 y 168 horas.');
+                }
+                return (string) $hours;
+            }
+
+            if ($key === 'caja.redondeo_efectivo_ves') {
+                if (preg_match('/^\d+$/', $str) !== 1) {
+                    throw new InvalidArgumentException('El redondeo debe ser 0 (desactivado), 1, 5 o 10 Bs.');
+                }
+                $step = (int) $str;
+                if (!in_array($step, [0, 1, 5, 10], true)) {
+                    throw new InvalidArgumentException('Valores permitidos para redondeo en efectivo Bs: 0, 1, 5 o 10.');
+                }
+                return (string) $step;
+            }
+
+            if ($key === 'fiscal.retencion_anos') {
+                if (preg_match('/^\d+$/', $str) !== 1) {
+                    throw new InvalidArgumentException('Los anos de retencion fiscal deben ser un numero entero (minimo 10).');
+                }
+                $years = (int) $str;
+                if ($years < 10 || $years > 30) {
+                    throw new InvalidArgumentException('La politica legal de retencion fiscal debe estar entre 10 y 30 anos.');
+                }
+                return (string) $years;
+            }
+
             Decimal::validateDecimal($str);
             return $str;
         }
 
         if ($type === 'json') {
+            if ($key === 'impresion.bloques_ticket') {
+                return json_encode(ReceiptBlocks::normalizeList($rawValue), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            }
+            if ($key === 'impresion.garantias_categoria') {
+                $warranties = ReceiptBlocks::normalizeCategoryWarranties($rawValue);
+                return json_encode($warranties === [] ? new \stdClass() : $warranties, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            }
+            if ($key === 'perfil.atajos_sugeridos') {
+                $decoded = is_array($rawValue) ? $rawValue : json_decode(trim((string) $rawValue), true);
+                if (!is_array($decoded)) {
+                    throw new InvalidArgumentException('Los atajos sugeridos deben ser una lista JSON.');
+                }
+                $clean = array_values(array_unique(array_filter(array_map(
+                    static fn($v): string => strtoupper(trim((string) $v)),
+                    $decoded,
+                ), static fn(string $v): bool => in_array($v, ['F1', 'F2', 'F4', 'F6', 'F8', 'F10'], true))));
+                return json_encode($clean, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            }
             if (is_array($rawValue)) {
                 return json_encode($rawValue, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             }
@@ -551,6 +670,71 @@ final class SettingsService
         }
 
         $text = trim((string) $rawValue);
+        if ($key === 'perfil.rubro') {
+            $lower = strtolower($text);
+            if (!in_array($lower, BusinessProfiles::ALLOWED_CODES, true)) {
+                throw new InvalidArgumentException('Rubro comercial no reconocido.');
+            }
+            return $lower;
+        }
+        if ($key === 'perfil.moneda_protagonista') {
+            $upper = strtoupper($text);
+            if (!in_array($upper, ['USD', 'VES'], true)) {
+                throw new InvalidArgumentException('La moneda protagonista debe ser USD o VES.');
+            }
+            return $upper;
+        }
+        if (in_array($key, ['marca.color_primario', 'marca.color_acento', 'marca.color_interactivo'], true)) {
+            return BrandThemeValidator::normalizeHex($text);
+        }
+        if ($key === 'impresion.qr_url') {
+            if ($text === '') {
+                return '';
+            }
+            if (mb_strlen($text) > 255) {
+                throw new InvalidArgumentException('La URL del QR no puede exceder 255 caracteres.');
+            }
+            $validScheme = str_starts_with(strtolower($text), 'https://')
+                || str_starts_with(strtolower($text), 'http://')
+                || str_starts_with(strtolower($text), 'wa.me/');
+            if (!$validScheme || filter_var(str_starts_with(strtolower($text), 'wa.me/') ? 'https://' . $text : $text, FILTER_VALIDATE_URL) === false) {
+                throw new InvalidArgumentException('Usa una URL valida (ejemplo: https://wa.me/584121234567).');
+            }
+            return $text;
+        }
+        if ($key === 'impresion.qr_etiqueta' && mb_strlen($text) > 80) {
+            throw new InvalidArgumentException('La etiqueta del QR no puede exceder 80 caracteres.');
+        }
+        if ($key === 'fiscal.modalidad_emision') {
+            $lower = strtolower($text);
+            if (!in_array($lower, ['no_fiscal', 'imprenta_digital', 'maquina_fiscal'], true)) {
+                throw new InvalidArgumentException('Modalidad fiscal invalida (usa no_fiscal, imprenta_digital o maquina_fiscal).');
+            }
+            return $lower;
+        }
+        if ($key === 'fiscal.imprenta_proveedor') {
+            $lower = strtolower($text);
+            if (!in_array($lower, ['sandbox_local', 'http_generico'], true)) {
+                throw new InvalidArgumentException('Proveedor de Imprenta Digital invalido (usa sandbox_local o http_generico).');
+            }
+            return $lower;
+        }
+        if ($key === 'fiscal.imprenta_url' && $text !== '') {
+            if (mb_strlen($text) > 255 || !str_starts_with(strtolower($text), 'https://') || filter_var($text, FILTER_VALIDATE_URL) === false) {
+                throw new InvalidArgumentException('La URL de la Imprenta Digital debe usar HTTPS valido.');
+            }
+            return $text;
+        }
+        if ($key === 'fiscal.imprenta_rif' && $text !== '') {
+            return self::normalizeRif($text);
+        }
+        if ($key === 'fiscal.imprenta_prefijo_control') {
+            $clean = strtoupper($text);
+            if (preg_match('/^[A-Z0-9]{1,8}$/', $clean) !== 1) {
+                throw new InvalidArgumentException('El prefijo de numero de control debe tener entre 1 y 8 caracteres alfanumericos.');
+            }
+            return $clean;
+        }
         if ($key === 'comercio.nombre') {
             if ($text === '') {
                 throw new InvalidArgumentException('El nombre comercial es obligatorio.');
@@ -580,5 +764,315 @@ final class SettingsService
         }
 
         return $text;
+    }
+
+    /**
+     * Consulta el manifiesto del ultimo respaldo local (sin exponer rutas sensibles del SO).
+     *
+     * @return array<string, mixed>
+     */
+    public function getBackupStatus(): array
+    {
+        $backendRoot = dirname(__DIR__, 3);
+        $manifestPath = $backendRoot . '/storage/backups/last_backup.json';
+
+        if (!is_file($manifestPath)) {
+            return [
+                'estado' => 'sin_respaldo',
+                'ultimo_exitoso_en' => null,
+                'horas_desde_ultimo' => null,
+                'tamano_bytes' => null,
+                'bd_incluida' => false,
+                'archivos_uploads' => 0,
+                'copia_secundaria_ok' => false,
+                'copia_secundaria_detalle' => null,
+            ];
+        }
+
+        $raw = file_get_contents($manifestPath);
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($decoded) || empty($decoded['ultimo_exitoso_en'])) {
+            return [
+                'estado' => 'sin_respaldo',
+                'ultimo_exitoso_en' => null,
+                'horas_desde_ultimo' => null,
+                'tamano_bytes' => null,
+                'bd_incluida' => false,
+                'archivos_uploads' => 0,
+                'copia_secundaria_ok' => false,
+                'copia_secundaria_detalle' => null,
+            ];
+        }
+
+        $hours = 0;
+        try {
+            $last = new \DateTimeImmutable((string) $decoded['ultimo_exitoso_en']);
+            $diff = max(0, (new \DateTimeImmutable('now'))->getTimestamp() - $last->getTimestamp());
+            $hours = intdiv($diff, 3600);
+        } catch (Throwable) {
+            $hours = 0;
+        }
+
+        return [
+            'estado' => $hours >= 24 ? 'pendiente' : 'al_dia',
+            'ultimo_exitoso_en' => (string) $decoded['ultimo_exitoso_en'],
+            'horas_desde_ultimo' => $hours,
+            'tamano_bytes' => (int) ($decoded['tamano_bytes'] ?? 0),
+            'bd_incluida' => (bool) ($decoded['bd_incluida'] ?? false),
+            'archivos_uploads' => (int) ($decoded['archivos_uploads'] ?? 0),
+            'copia_secundaria_ok' => (bool) ($decoded['copia_secundaria_ok'] ?? false),
+            'copia_secundaria_detalle' => $decoded['copia_secundaria_detalle'] ?? null,
+        ];
+    }
+
+    /**
+     * Ejecuta el script CLI de respaldo local de BD + uploads y registra auditoria.
+     *
+     * @param array<string, mixed> $actor
+     * @return array<string, mixed>
+     */
+    public function runBackupNow(array $actor, string $ip): array
+    {
+        $backendRoot = dirname(__DIR__, 3);
+        $script = $backendRoot . '/bin/backup.php';
+        if (!is_file($script)) {
+            throw new DomainException('No se encontro el script de respaldo local.', 500, 'BACKUP_SCRIPT_MISSING');
+        }
+
+        require_once $script;
+        if (!function_exists('runMostraBackup')) {
+            throw new DomainException('El script de respaldo no expone runMostraBackup.', 500, 'BACKUP_INVALID_SCRIPT');
+        }
+
+        $secondary = \PosCore\Core\Config\Env::get('BACKUP_SECONDARY_DIR', '') ?? '';
+        try {
+            /** @var array<string, mixed> $manifest */
+            $manifest = runMostraBackup($backendRoot, $secondary);
+        } catch (Throwable $e) {
+            throw new DomainException('No se pudo generar el respaldo: ' . $e->getMessage(), 500, 'BACKUP_FAILED');
+        }
+
+        $this->auditLogger->record(
+            userId: (int) ($actor['id'] ?? 0),
+            action: 'sistema.respaldo',
+            entityType: 'configuraciones',
+            entityId: 'respaldo',
+            before: null,
+            after: [
+                'ultimo_exitoso_en' => $manifest['ultimo_exitoso_en'] ?? null,
+                'bd_incluida' => $manifest['bd_incluida'] ?? false,
+                'tamano_bytes' => $manifest['tamano_bytes'] ?? 0,
+            ],
+            ipAddress: $ip,
+        );
+
+        return $this->getBackupStatus();
+    }
+
+    /**
+     * Lista los presets disponibles por rubro comercial (PER-01).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listBusinessProfiles(): array
+    {
+        return BusinessProfiles::all();
+    }
+
+    /**
+     * Aplica un preset de rubro a las configuraciones del comercio en una transaccion atomica (PER-01).
+     *
+     * @param array<string, mixed> $actor
+     * @return array<string, mixed>
+     */
+    public function applyBusinessProfile(string $profileCode, array $actor, string $ip): array
+    {
+        $profile = BusinessProfiles::find($profileCode);
+        if ($profile === null) {
+            throw new ValidationException('Perfil de rubro no encontrado.', [
+                'codigo' => 'Selecciona un perfil valido (bodegon, ferreteria, repuestos, licoreria o distribuidora).',
+            ]);
+        }
+
+        /** @var array<string, mixed> $presetValues */
+        $presetValues = $profile['configuraciones'];
+        $existingRows = $this->settingsRepo->getAllSettings();
+        $schemaByKey = [];
+        $beforeValues = [];
+        foreach ($existingRows as $row) {
+            $k = (string) $row['clave'];
+            $schemaByKey[$k] = (string) $row['tipo_valor'];
+            $beforeValues[$k] = $row['valor'];
+        }
+
+        $toUpdate = [];
+        foreach ($presetValues as $key => $val) {
+            if (!array_key_exists($key, $schemaByKey)) {
+                continue;
+            }
+            $toUpdate[$key] = self::normalizeAndValidateSetting($key, $val, $schemaByKey[$key]);
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $this->settingsRepo->lockAllSettingsForUpdate();
+            $this->settingsRepo->updateExistingKeys($toUpdate, (int) ($actor['id'] ?? 0));
+            $this->auditLogger->record(
+                userId: (int) ($actor['id'] ?? 0),
+                action: 'configuracion.aplicar_perfil',
+                entityType: 'configuraciones',
+                entityId: (string) $profile['codigo'],
+                before: array_intersect_key($beforeValues, $toUpdate),
+                after: $toUpdate,
+                ipAddress: $ip,
+            );
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return [
+            'perfil_aplicado' => $profile['codigo'],
+            'configuracion' => $this->getAll(true),
+        ];
+    }
+
+    /**
+     * Obtiene las preferencias propias del usuario autenticado para una terminal (PER-04).
+     *
+     * @param array<string, mixed> $actor
+     * @return array<string, mixed>
+     */
+    public function getUserPreferences(array $actor, string $terminalCode): array
+    {
+        $prefsRepo = new UserPreferencesRepository($this->pdo);
+        $code = trim($terminalCode) !== '' ? trim($terminalCode) : 'CAJA-01';
+        $terminal = $prefsRepo->findTerminalByCode($code);
+        if ($terminal === null) {
+            throw new NotFoundException(sprintf('Terminal "%s" no encontrada.', $code));
+        }
+
+        $userId = (int) ($actor['id'] ?? 0);
+        $terminalId = (int) $terminal['id'];
+        $existing = $prefsRepo->findByUserAndTerminal($userId, $terminalId);
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $globalDefaults = $this->settingsRepo->getByKeys(['perfil.moneda_protagonista']);
+        $defaultCurrency = ($globalDefaults['perfil.moneda_protagonista'] ?? 'USD') === 'VES' ? 'VES' : 'USD';
+
+        return [
+            'usuario_id' => $userId,
+            'terminal_id' => $terminalId,
+            'productos_favoritos' => [],
+            'mostrar_fotos' => true,
+            'densidad_catalogo' => 'tactil',
+            'orden_metodos_pago' => UserPreferencesRepository::DEFAULT_PAYMENT_ORDER,
+            'moneda_protagonista' => $defaultCurrency,
+            'actualizado_en' => null,
+        ];
+    }
+
+    /**
+     * Actualiza las preferencias propias del usuario autenticado para una terminal (PER-04).
+     *
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $actor
+     * @return array<string, mixed>
+     */
+    public function updateUserPreferences(array $payload, array $actor): array
+    {
+        $prefsRepo = new UserPreferencesRepository($this->pdo);
+        $code = trim((string) ($payload['terminal_codigo'] ?? 'CAJA-01'));
+        if ($code === '') {
+            $code = 'CAJA-01';
+        }
+        $terminal = $prefsRepo->findTerminalByCode($code);
+        if ($terminal === null) {
+            throw new NotFoundException(sprintf('Terminal "%s" no encontrada.', $code));
+        }
+
+        $userId = (int) ($actor['id'] ?? 0);
+        $terminalId = (int) $terminal['id'];
+        $current = $this->getUserPreferences($actor, $code);
+
+        $favorites = $current['productos_favoritos'];
+        if (array_key_exists('productos_favoritos', $payload)) {
+            if (!is_array($payload['productos_favoritos'])) {
+                throw new ValidationException('La lista de productos favoritos no es valida.');
+            }
+            $favorites = array_values(array_unique(array_filter(
+                array_map(static fn($id): int => (int) $id, $payload['productos_favoritos']),
+                static fn(int $id): bool => $id > 0,
+            )));
+            if (count($favorites) > 24) {
+                throw new ValidationException('Puedes fijar hasta 24 productos favoritos por terminal.');
+            }
+        }
+
+        $showPhotos = array_key_exists('mostrar_fotos', $payload)
+            ? self::parseStrictBool($payload['mostrar_fotos'])
+            : (bool) $current['mostrar_fotos'];
+
+        $density = array_key_exists('densidad_catalogo', $payload)
+            ? strtolower(trim((string) $payload['densidad_catalogo']))
+            : (string) $current['densidad_catalogo'];
+        if (!in_array($density, ['tactil', 'compacta'], true)) {
+            throw new ValidationException('Densidad invalida. Usa "tactil" o "compacta".');
+        }
+
+        $paymentOrder = $current['orden_metodos_pago'];
+        if (array_key_exists('orden_metodos_pago', $payload)) {
+            $paymentOrder = self::normalizePaymentMethodOrder($payload['orden_metodos_pago']);
+        }
+
+        $primaryCurrency = array_key_exists('moneda_protagonista', $payload)
+            ? strtoupper(trim((string) $payload['moneda_protagonista']))
+            : (string) $current['moneda_protagonista'];
+        if (!in_array($primaryCurrency, ['USD', 'VES'], true)) {
+            throw new ValidationException('La moneda protagonista debe ser USD o VES.');
+        }
+
+        return $prefsRepo->upsert(
+            userId: $userId,
+            terminalId: $terminalId,
+            favoriteProductIds: $favorites,
+            showPhotos: $showPhotos,
+            density: $density,
+            paymentOrder: $paymentOrder,
+            primaryCurrency: $primaryCurrency,
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function normalizePaymentMethodOrder(mixed $raw): array
+    {
+        if (!is_array($raw)) {
+            throw new ValidationException('El orden de metodos de pago debe ser una lista.');
+        }
+
+        $allowed = UserPreferencesRepository::DEFAULT_PAYMENT_ORDER;
+        $seen = [];
+        $result = [];
+        foreach ($raw as $method) {
+            $code = strtolower(trim((string) $method));
+            if (!in_array($code, $allowed, true) || isset($seen[$code])) {
+                continue;
+            }
+            $seen[$code] = true;
+            $result[] = $code;
+        }
+        foreach ($allowed as $fallback) {
+            if (!isset($seen[$fallback])) {
+                $result[] = $fallback;
+            }
+        }
+        return $result;
     }
 }

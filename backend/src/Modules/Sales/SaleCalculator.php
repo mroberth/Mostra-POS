@@ -387,6 +387,20 @@ final class SaleCalculator
         $refRaw = isset($row['referencia']) ? trim((string) $row['referencia']) : '';
         $reference = $refRaw !== '' ? mb_substr($refRaw, 0, 100) : null;
 
+        $bankRaw = isset($row['banco_codigo']) ? strtoupper(trim((string) $row['banco_codigo'])) : '';
+        $bankCode = null;
+        if ($bankRaw !== '') {
+            if (preg_match('/^[A-Z0-9]{2,10}$/', $bankRaw) !== 1) {
+                throw new ValidationException(
+                    sprintf('Codigo de banco invalido en %s #%d (usa el codigo de 4 digitos, ej. 0102).', $operationType, $index + 1),
+                );
+            }
+            $bankCode = $bankRaw;
+        }
+
+        $payerRaw = isset($row['dato_pagador']) ? trim((string) $row['dato_pagador']) : '';
+        $payerData = $payerRaw !== '' ? mb_substr($payerRaw, 0, 100) : null;
+
         return [
             'tipo_operacion' => $operationType,
             'metodo_pago' => $method,
@@ -396,6 +410,8 @@ final class SaleCalculator
             'monto_equivalente_ves' => $equivalentVes,
             'aplica_igtf' => 0,
             'referencia' => $reference,
+            'banco_codigo' => $bankCode,
+            'dato_pagador' => $payerData,
         ];
     }
 }

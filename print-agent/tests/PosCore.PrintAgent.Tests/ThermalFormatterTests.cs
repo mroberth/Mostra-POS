@@ -260,4 +260,91 @@ public sealed class ThermalFormatterTests
             Assert.True(line.Text.Length <= 32, $"Excede 32 cols: '{line.Text}'");
         }
     }
+
+    [Fact]
+    public void TicketVenta_ShowsNonFiscalNoticeVatBreakdownIgtfBaseAndBankInfo()
+    {
+        var req = Parse("""
+        {
+          "tipo": "ticket_venta",
+          "estado_fiscal": "ninguno",
+          "perfil_ancho": "80mm_42col",
+          "numero_venta": "V-00000042",
+          "fecha_emision": "2026-12-25 21:30:15",
+          "tasa_bcv": "50.0000",
+          "comercio": { "nombre": "Bodegón Lara C.A.", "rif": "J-50000001-2" },
+          "desglose_iva": [
+            { "tasa": "0.0000", "base_ves": "50.00", "impuesto_ves": "0.00", "exento": true },
+            { "tasa": "8.0000", "base_ves": "25.00", "impuesto_ves": "2.00", "exento": false },
+            { "tasa": "16.0000", "base_ves": "100.00", "impuesto_ves": "16.00", "exento": false }
+          ],
+          "totales": {
+            "subtotal_ves": "175.00",
+            "impuesto_iva_ves": "18.00",
+            "base_igtf_ves": "100.00",
+            "tasa_igtf": "3.00",
+            "igtf_ves": "3.00",
+            "total_ves": "196.00",
+            "total_usd": "3.92"
+          },
+          "pagos": [
+            {
+              "tipo_operacion": "pago",
+              "metodo_pago": "pago_movil",
+              "moneda": "VES",
+              "monto": "96.00",
+              "referencia": "123456",
+              "banco_codigo": "0102",
+              "dato_pagador": "0412-5550199"
+            }
+          ]
+        }
+        """);
+
+        var doc = ThermalFormatter.Format(req);
+
+        Assert.Contains("DOCUMENTO NO FISCAL", doc.PlainText);
+        Assert.Contains("Fecha/Hora:", doc.PlainText);
+        Assert.Contains("Exento (E):", doc.PlainText);
+        Assert.Contains("BI (8%):", doc.PlainText);
+        Assert.Contains("IVA (8%):", doc.PlainText);
+        Assert.Contains("BI (16%):", doc.PlainText);
+        Assert.Contains("IVA (16%):", doc.PlainText);
+        Assert.Contains("Base IGTF:", doc.PlainText);
+        Assert.Contains("IGTF (3%):", doc.PlainText);
+        Assert.Contains("[0102] #123456", doc.PlainText);
+        Assert.Contains("Pagador: 0412-5550199", doc.PlainText);
+
+        foreach (var line in doc.Lines)
+        {
+            Assert.True(line.Text.Length <= 42, $"Excede 42 cols: '{line.Text}'");
+        }
+    }
+
+    [Fact]
+    public void TicketVenta_FiscalPrinted_OmitsNonFiscalNotice()
+    {
+        var req = Parse("""
+        {
+          "tipo": "ticket_venta",
+          "estado_fiscal": "impresa",
+          "numero_factura_fiscal": "00001234",
+          "numero_venta": "V-00000043",
+          "fecha_emision": "2026-12-25 21:35:00",
+          "tasa_bcv": "50.0000",
+          "totales": {
+            "subtotal_ves": "50.00",
+            "impuesto_iva_ves": "0.00",
+            "total_ves": "50.00",
+            "total_usd": "1.00"
+          }
+        }
+        """);
+
+        var doc = ThermalFormatter.Format(req);
+
+        Assert.DoesNotContain("DOCUMENTO NO FISCAL", doc.PlainText);
+        Assert.Contains("Fact. Fiscal:", doc.PlainText);
+        Assert.Contains("00001234", doc.PlainText);
+    }
 }

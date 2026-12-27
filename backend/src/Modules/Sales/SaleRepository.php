@@ -342,7 +342,9 @@ INSERT INTO pagos (
     tasa_bcv,
     monto_equivalente_ves,
     aplica_igtf,
-    referencia
+    referencia,
+    banco_codigo,
+    dato_pagador
 ) VALUES (
     :venta_id,
     :sesion_caja_id,
@@ -353,7 +355,9 @@ INSERT INTO pagos (
     :tasa_bcv,
     :monto_equivalente_ves,
     :aplica_igtf,
-    :referencia
+    :referencia,
+    :banco_codigo,
+    :dato_pagador
 )
 SQL);
             $stmt->execute([
@@ -367,9 +371,50 @@ SQL);
                 ':monto_equivalente_ves' => $payment['monto_equivalente_ves'],
                 ':aplica_igtf' => $payment['aplica_igtf'],
                 ':referencia' => $payment['referencia'],
+                ':banco_codigo' => $payment['banco_codigo'] ?? null,
+                ':dato_pagador' => $payment['dato_pagador'] ?? null,
             ]);
         } catch (PDOException $e) {
             throw new RepositoryException('Error registrando pago o vuelto de la venta.', previous: $e);
+        }
+    }
+
+    /**
+     * Detecta si ya existe un pago completado con la misma referencia, metodo y monto en la misma fecha.
+     * Previene reutilizacion accidental o fraudulenta de capturas de Pago Movil / Zelle / transferencias.
+     */
+    public function existsDuplicatePaymentReference(
+        string $method,
+        string $reference,
+        string $amount,
+        string $dayStart,
+        string $nextDayStart,
+    ): bool {
+        try {
+            $stmt = $this->pdo->prepare(<<<'SQL'
+SELECT 1
+FROM pagos p
+INNER JOIN ventas v ON v.id = p.venta_id
+WHERE v.estado = 'completada'
+  AND p.tipo_operacion = 'pago'
+  AND p.metodo_pago = :metodo_pago
+  AND LOWER(TRIM(p.referencia)) = LOWER(:referencia)
+  AND p.monto = :monto
+  AND p.creado_en >= :dia_inicio
+  AND p.creado_en < :dia_siguiente
+LIMIT 1
+SQL);
+            $stmt->execute([
+                ':metodo_pago' => $method,
+                ':referencia' => trim($reference),
+                ':monto' => $amount,
+                ':dia_inicio' => $dayStart,
+                ':dia_siguiente' => $nextDayStart,
+            ]);
+
+            return $stmt->fetchColumn() !== false;
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error validando referencia duplicada de pago.', previous: $e);
         }
     }
 
@@ -421,7 +466,9 @@ SQL);
             $stmt = $this->pdo->prepare(<<<'SQL'
 SELECT
     dv.*,
-    p.controla_inventario
+    p.controla_inventario,
+    p.categoria_id,
+    p.precio_detal_usd AS precio_detal_actual_usd
 FROM detalle_ventas dv
 INNER JOIN productos p ON p.id = dv.producto_id
 WHERE dv.venta_id = :venta_id
@@ -444,7 +491,7 @@ SQL);
 SELECT
     id, venta_id, sesion_caja_id, tipo_operacion, metodo_pago,
     moneda, monto, tasa_bcv, monto_equivalente_ves, aplica_igtf,
-    referencia, creado_en
+    referencia, banco_codigo, dato_pagador, creado_en
 FROM pagos
 WHERE venta_id = :venta_id
 ORDER BY id ASC

@@ -134,9 +134,123 @@ Referencia viva de los endpoints implementados en `backend/public/index.php`.
 ### 5.3. `Printing` (`POS-80C`, 42 columnas)
 | Método | Ruta | Auth / Permiso | Descripción |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/ventas/{id}/ticket-pos80c` | Autenticado | Devuelve `texto_42_cols` (sin truncar montos largos), `escpos_base64` y `comprobante` JSON estándar. Compatible con `print-agent/server.php` (`http://127.0.0.1:9100`). |
+| `GET` | `/api/ventas/{id}/ticket-pos80c` | Autenticado | Devuelve `texto_42_cols` (sin truncar montos largos), `escpos_base64` y `comprobante` JSON estándar con `estado_fiscal`, `desglose_iva`, `base_igtf_ves`, `tasa_igtf`, `banco_codigo` y `dato_pagador`. Compatible con `print-agent` (.NET 8, `http://127.0.0.1:9100`) y `print-agent/server.php`. |
 
 ---
 
-## 6. Próximo Bloque — Fase 4 (Pendiente)
-- Script idempotente de migración desde **uniCenta oPOS** (`legacy_id` + extracción de `mediumblob` a WebP en disco) y pruebas en paralelo (*Shadow Run*).
+## 6. Fase 5 — Quick Wins Operativos VE (Implementado)
+
+### 6.1. Respaldos y Tasa BCV vencida (`Settings` / `ExchangeRates`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/configuraciones/respaldos/estado` | `configuraciones.gestionar` | Estado del último respaldo local (`al_dia`, `pendiente`, `sin_respaldo`), tamaño, BD e imágenes. |
+| `POST` | `/api/configuraciones/respaldos/ejecutar` | `configuraciones.gestionar` | Ejecuta `backend/bin/backup.php` (MariaDB + `uploads/` + copia secundaria opcional) y registra auditoría. |
+| `GET` | `/api/tasas-cambio/vigente` | Autenticado | Incluye ahora `horas_sin_actualizar`, `umbral_alerta_horas` (defecto `24`) y `esta_vencida`. |
+
+### 6.2. Control de Pagos Digitales y Cierre Ciego (`Sales` / `CashRegister`)
+- `POST /api/ventas`:
+  - Acepta campos opcionales `banco_codigo` y `dato_pagador` en `pagos`/`vueltos`, y `presupuesto_id` para marcar un presupuesto como `convertido` en la misma transacción.
+  - Valida referencias duplicadas en el mismo día para `pago_movil`, `zelle`, `debito`, `credito` y `biopago` (`409 DUPLICATE_PAYMENT_REFERENCE`).
+- `GET /api/caja/sesiones/{id}/flujo` y `POST /api/caja/sesiones/{id}/cerrar`:
+  - Cuando `caja.cierre_ciego = true` y el rol es `cajero`, enmascara saldos esperados, `flujo_por_metodo`, totales facturados y diferencias (`cierre_ciego_activo: true`), sin exigir nota de diferencia al cajero.
+
+### 6.3. `Quotes` (`presupuestos`, `detalle_presupuestos`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/presupuestos` | `ventas.crear` | Lista presupuestos filtrables por `?q=`, `?estado=`, `?limite=`. |
+| `POST` | `/api/presupuestos` | `ventas.crear` | Crea cotización bimonetaria (`P-XXXXXXXX`) con snapshot de tasa BCV y `valido_hasta`. |
+| `GET` | `/api/presupuestos/{id}` | `ventas.crear` | Detalle + `recalculo_tasa_actual` comparando tasa origen vs vigente. |
+| `POST` | `/api/presupuestos/{id}/anular` | `ventas.crear` | Marca presupuesto como `anulado`. |
+| `POST` | `/api/presupuestos/{id}/preparar-venta` | `ventas.crear` | Devuelve productos frescos del catálogo y cliente para cargar al carrito POS en 1 clic. |
+
+### 6.4. `CreditNotes` (`notas_credito`, `notas_debito`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/ventas/{id}/notas` | `ventas.anular` | Devuelve cantidades vendidas/devueltas/disponibles por línea e historial NC/ND. |
+| `POST` | `/api/ventas/{id}/notas-credito` | `ventas.anular` | Emite devolución parcial/total (`NC-XXXXXXXX`) a tasa BCV histórica de la venta, revierte Kardex (`devolucion_cliente`), registra `reembolso` en `pagos` y marca venta `reembolsada` si llega al 100%. |
+| `POST` | `/api/ventas/{id}/notas-debito` | `ventas.anular` | Registra cargo adicional interno (`ND-XXXXXXXX`) en USD/Bs. |
+
+---
+
+## 7. Fase 6 — Personalización Marca Blanca y Diferenciación (Implementado)
+
+### 7.1. Perfiles por rubro e identidad visual dinámica (`Settings`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/configuraciones/publica` | Público | Devuelve ahora `{ nombre, rif, ruta_logo, perfil_rubro, moneda_protagonista, marca }` con tintas calculadas y validadas WCAG AA. |
+| `GET` | `/api/configuraciones/perfiles-rubro` | Autenticado | Lista los 5 presets oficiales (`bodegon`, `ferreteria`, `repuestos`, `licoreria`, `distribuidora`). |
+| `POST` | `/api/configuraciones/aplicar-perfil` | `configuraciones.gestionar` | Aplica `{ codigo }` de forma atómica en `configuraciones` y audita `configuracion.aplicar_perfil`. |
+
+### 7.2. Preferencias por usuario y terminal (`PER-04`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/preferencias?terminal_codigo=CAJA-01` | Autenticado | Devuelve preferencias propias del usuario autenticado (`productos_favoritos`, `mostrar_fotos`, `densidad_catalogo`, `orden_metodos_pago`, `moneda_protagonista`). |
+| `PUT` | `/api/preferencias` | Autenticado | Actualiza (upsert) únicamente las preferencias propias del usuario autenticado en esa terminal (máx. 24 favoritos). |
+
+### 7.3. Constructor visual de comprobantes (`PER-02` / `PER-03`)
+- `PUT /api/configuraciones` valida `marca.color_*` (WCAG AA 4.5:1 para primario/acento y 3.0:1 interactivo), `impresion.bloques_ticket`, `impresion.qr_url`, `impresion.qr_etiqueta`, `impresion.logo_termico_escpos` e `impresion.garantias_categoria`.
+- `GET /api/ventas/{id}` y `GET /api/ventas/{id}/ticket-pos80c` incluyen `bloques_ticket`, `vendedor`, `ahorro_mayor_usd/ves`, `garantias_categoria`, `qr` y soporte ESC/POS de mapa de bits raster (`GS v 0`) y QR nativo (`GS ( k`).
+
+---
+
+## 8. Fase 7 — Gestión Comercial Extendida (Implementado)
+
+### 8.1. `Receivables` (`COM-01`, `COM-03`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/cuentas-por-cobrar` | `cxc.gestionar` | Lista cuentas por cobrar indexadas a USD (`?cliente_id=`, `?estado=`, `?limite=`). |
+| `POST` | `/api/cuentas-por-cobrar` | `cxc.gestionar` | Crea cuenta por cobrar (`CXC-XXXXXXXX`) validando `limite_credito_usd` y guardando `tasa_bcv_origen`. |
+| `POST` | `/api/cuentas-por-cobrar/{id}/abonos` | `cxc.gestionar` | Registra abono parcial o total (`ABO-XXXXXXXX`) en `VES`/`USD` convertido a la tasa BCV vigente del día y devuelve datos para recibo térmico. |
+| `GET` | `/api/cuentas-por-cobrar/cliente/{clienteId}/estado-cuenta` | `cxc.gestionar` | Devuelve estado de cuenta consolidado en USD y equivalente en Bs actual. |
+| `GET` | `/api/retenciones` | `retenciones.gestionar` | Lista retenciones recibidas (`?tipo=iva|islr`). |
+| `POST` | `/api/retenciones` | `retenciones.gestionar` | Registra comprobante de retención IVA (75% / 100%) o ISLR con cálculo exacto `bcmath`. |
+
+### 8.2. `Purchases` (`COM-02`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/proveedores` | `proveedores.gestionar` | Lista/busca proveedores (`?q=`, `?solo_activos=1`). |
+| `POST` | `/api/proveedores` | `proveedores.gestionar` | Crea proveedor validando unicidad `(tipo_documento, numero_documento)`. |
+| `PUT` | `/api/proveedores/{id}` | `proveedores.gestionar` | Actualiza proveedor. |
+| `GET` | `/api/compras` | `compras.gestionar` | Lista facturas de compra registradas. |
+| `GET` | `/api/compras/{id}` | `compras.gestionar` | Detalle de compra y líneas. |
+| `POST` | `/api/compras` | `compras.gestionar` | Registra factura (`CMP-XXXXXXXX`) en transacción PDO: genera `entrada_compra` en Kardex, actualiza `costo_usd` y recalcula opcionalmente `precio_detal_usd` / `precio_mayor_usd` por recargo %. |
+
+---
+
+## 9. Fase 8 — Cumplimiento Fiscal SENIAT (`FIS-01` a `FIS-07`)
+
+Normativa de referencia: **SNAT/2024/000102** (Imprenta Digital), **SNAT/2026/00084** (deroga homologación previa), **SNAT/2026/00093** (vigente 19/04/2027) y **SNAT/2018/0141** (máquinas fiscales opcionales).
+
+### 9.1. Correlativos, Imprenta Digital, Contingencia y Documentos (`FIS-01`, `FIS-02`, `FIS-03`, `FIS-06`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/fiscal/series` | `fiscal.consultar` | Lista series fiscales independientes (`factura`, `nota_credito`, `nota_debito`, `guia_despacho`) y talonarios de contingencia. |
+| `POST` | `/api/fiscal/series` | `fiscal.configurar` | Crea serie fiscal o talonario físico autorizado de contingencia (con rango `rango_control_desde`..`rango_control_hasta`). |
+| `GET` | `/api/fiscal/documentos` | `fiscal.consultar` | Lista documentos fiscales filtrables por `?tipo_documento=`, `?estado_transmision=`, `?desde=`, `?hasta=`, `?limite=`. |
+| `GET` | `/api/fiscal/documentos/{id}` | `fiscal.consultar` | Detalle completo de documento fiscal, snapshot de conservación digital, `hash_sha256` e historial en `transmisiones_fiscales`. |
+| `POST` | `/api/fiscal/facturas` | `fiscal.emitir` | Emite factura fiscal sin saltos vinculada a `venta_id` (separada de `numero_venta`), asigna `numero_control` vía Imprenta Digital (`sandbox_local` o `http_generico`) y actualiza `ventas.estado_fiscal`. |
+| `POST` | `/api/fiscal/notas-credito` | `fiscal.emitir` | Emite Nota de Crédito fiscal (`FIS-06`) exigiendo `documento_origen_id` (factura fiscal emitida) con snapshot de `numero_documento_origen` y `numero_control_origen`. |
+| `POST` | `/api/fiscal/notas-debito` | `fiscal.emitir` | Emite Nota de Débito fiscal (`FIS-06`) exigiendo `documento_origen_id` (factura fiscal emitida) con snapshot de `numero_documento_origen` y `numero_control_origen`. |
+| `POST` | `/api/fiscal/guias-despacho` | `fiscal.emitir` | Emite Guía de Despacho fiscal (`FIS-06`) con datos de origen, destino, transportista, placa y vínculo opcional a factura origen. |
+| `POST` | `/api/fiscal/contingencia` | `fiscal.emitir` | Registra documento emitido manualmente en talonario físico autorizado durante contingencia (`FIS-03`), validando rango de `numero_control` y encolándolo en `contingencia_pendiente`. |
+| `POST` | `/api/fiscal/documentos/{id}/reintentar` | `fiscal.emitir` | Reintenta transmisión de un documento en estado `error` o `contingencia_pendiente` hacia el adaptador de Imprenta Digital. |
+| `POST` | `/api/fiscal/contingencia/transmitir-cola` | `fiscal.emitir` | Transmite en lote todos los documentos en `contingencia_pendiente` / `error` hacia la Imprenta Digital. |
+
+### 9.2. Libros Fiscales y Archivo Histórico 10 Años (`FIS-04`, `FIS-07`)
+| Método | Ruta | Auth / Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/fiscal/libros/ventas` | `fiscal.consultar` | Libro de Ventas SENIAT en **Bolívares** (snapshot BCV histórico) por `?desde=&hasta=&incluir_ref_usd=1`: bases por alícuota, NC/ND, anuladas, IGTF y retenciones IVA/ISLR recibidas. |
+| `GET` | `/api/fiscal/libros/ventas/exportar` | `fiscal.consultar` | Exporta Libro de Ventas en `?formato=csv` (UTF-8 BOM anti-fórmulas) o `?formato=txt`. |
+| `GET` | `/api/fiscal/libros/compras` | `fiscal.consultar` | Libro de Compras SENIAT en **Bolívares** por `?desde=&hasta=&incluir_ref_usd=1` con RIF proveedor, factura, control, base e IVA. |
+| `GET` | `/api/fiscal/libros/compras/exportar` | `fiscal.consultar` | Exporta Libro de Compras en `?formato=csv` o `?formato=txt`. |
+| `GET` | `/api/fiscal/archivos-historicos` | `fiscal.consultar` | Lista paquetes de archivo histórico fiscal (retención legal 10 años). |
+| `POST` | `/api/fiscal/archivos-historicos` | `fiscal.configurar` | Genera paquete ZIP con libros, documentos JSON y manifiesto `SHA-256`, opcionalmente cifrado en `AES-256-GCM` (`FISCAL_ARCHIVE_KEY`). |
+| `POST` | `/api/fiscal/archivos-historicos/{id}/verificar` | `fiscal.consultar` | Verifica integridad en disco (`SHA-256` + etiqueta de autenticación `AES-256-GCM`) para auditoría o inspección SENIAT. |
+
+### 9.3. `print-agent` (`FIS-05` — `FiscalSink` opcional `SNAT/2018/0141`)
+- `PRINTER_MODE=fiscal` (puerto serial `COMx`/`/dev/ttyUSB0` o TCP) con protocolo `TFHKA` / `Bixolon` (`STX ... ETX LRC`), endpoints locales `POST /api/fiscal/reporte-x` y `POST /api/fiscal/reporte-z`, y recuperación ante fallos de hardware.
+
+---
+
+## 10. Próximos Bloques
+Ver [`ROADMAP.md`](../ROADMAP.md): **Fase 9** (Migración uniCenta oPOS) y **Fase 10** (Chatbot guiado).

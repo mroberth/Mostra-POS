@@ -69,3 +69,44 @@ function updateTaxController(Request $request): void
     $result = buildSettingsService()->updateTax($id, $request->json(), $actor, $request->ip());
     Response::json($result, 200);
 }
+
+function getBackupStatusController(Request $request): void
+{
+    Response::json(buildSettingsService()->getBackupStatus(), 200);
+}
+
+function runBackupController(Request $request): void
+{
+    $actor = $request->user() ?? [];
+    $result = buildSettingsService()->runBackupNow($actor, $request->ip());
+    Response::json($result, 201);
+}
+
+function listBusinessProfilesController(Request $request): void
+{
+    Response::json(buildSettingsService()->listBusinessProfiles(), 200);
+}
+
+function applyBusinessProfileController(Request $request): void
+{
+    $actor = $request->user() ?? [];
+    $payload = $request->json();
+    $code = (string) ($payload['codigo'] ?? '');
+    $result = buildSettingsService()->applyBusinessProfile($code, $actor, $request->ip());
+    Response::json($result, 200);
+}
+
+function getUserPreferencesController(Request $request): void
+{
+    $actor = $request->user() ?? [];
+    $terminalCode = (string) ($request->query('terminal_codigo') ?? 'CAJA-01');
+    $result = buildSettingsService()->getUserPreferences($actor, $terminalCode);
+    Response::json($result, 200);
+}
+
+function updateUserPreferencesController(Request $request): void
+{
+    $actor = $request->user() ?? [];
+    $result = buildSettingsService()->updateUserPreferences($request->json(), $actor);
+    Response::json($result, 200);
+}

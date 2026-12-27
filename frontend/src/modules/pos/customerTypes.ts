@@ -10,6 +10,8 @@ export interface CustomerItem {
   telefono: string | null;
   correo: string | null;
   direccion: string | null;
+  limite_credito_usd?: string;
+  dias_credito?: number;
   activo: boolean;
   creado_en: string;
   actualizado_en: string;
@@ -29,5 +31,7 @@ export interface CustomerWritePayload {
   telefono: string | null;
   correo: string | null;
   direccion: string | null;
+  limite_credito_usd?: string;
+  dias_credito?: number;
   activo?: boolean;
 }

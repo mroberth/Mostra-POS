@@ -11,6 +11,7 @@ import {
   AlertTriangleIcon,
   BrandAttribution,
   Button,
+  HelpCircleIcon,
   InputField,
   MonitorIcon,
   RefreshIcon,
@@ -28,6 +29,7 @@ export interface LoginScreenProps {
   sessionNotice?: string | null;
   onDismissSessionNotice?: () => void;
   onRefreshHealth: () => void;
+  onOpenHelp?: () => void;
   onAuthenticated: (user: AuthUser) => void;
 }
 
@@ -64,6 +66,7 @@ export function LoginScreen({
   sessionNotice = null,
   onDismissSessionNotice,
   onRefreshHealth,
+  onOpenHelp,
   onAuthenticated,
 }: LoginScreenProps) {
   const [username, setUsername] = useState('');
@@ -173,7 +176,7 @@ export function LoginScreen({
     <div className="flex min-h-dvh flex-col bg-canvas text-ink-primary">
       {/* Franja compacta de terminal (estado y reloj local, sin jerga técnica) */}
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-line-subtle bg-surface px-4 py-2 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div data-tour="login-status" className="flex min-w-0 items-center gap-2.5">
           <StatusBadge
             variant={badge.variant}
             showDot
@@ -206,9 +209,25 @@ export function LoginScreen({
           </Button>
         </div>
 
-        <div className="text-right leading-tight tabular-nums">
-          <p className="text-[14px] font-bold text-ink-primary">{clock.time}</p>
-          <p className="text-[11px] font-medium text-ink-secondary capitalize">{clock.day}</p>
+        <div className="flex items-center gap-3">
+          {onOpenHelp && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onOpenHelp}
+              aria-label="Abrir ayuda (F1)"
+              title="Ayuda y recorrido guiado (F1)"
+              className="min-h-[44px] min-w-[44px] px-2.5"
+              leftIcon={<HelpCircleIcon size={16} />}
+            >
+              <span className="hidden sm:inline">Ayuda</span>
+            </Button>
+          )}
+          <div className="text-right leading-tight tabular-nums">
+            <p className="text-[14px] font-bold text-ink-primary">{clock.time}</p>
+            <p className="text-[11px] font-medium text-ink-secondary capitalize">{clock.day}</p>
+          </div>
         </div>
       </header>
 
@@ -251,7 +270,7 @@ export function LoginScreen({
           </div>
 
           {/* Formulario táctil de inicio de turno */}
-          <div className="px-6 py-6">
+          <div data-tour="login-form" className="px-6 py-6">
             <div className="mb-5">
               <h2 className="text-[18px] leading-[1.3] font-bold text-ink-primary">
                 Iniciar turno

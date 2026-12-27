@@ -48,6 +48,8 @@ export function CustomersView({ canManage }: CustomersViewProps) {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
+  const [creditLimitUsd, setCreditLimitUsd] = useState('0.00');
+  const [creditDays, setCreditDays] = useState('0');
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -92,6 +94,8 @@ export function CustomersView({ canManage }: CustomersViewProps) {
     setPhone('');
     setEmail('');
     setAddress('');
+    setCreditLimitUsd('0.00');
+    setCreditDays('0');
     setActive(true);
     setFormError(null);
     setModalOpen(true);
@@ -105,6 +109,8 @@ export function CustomersView({ canManage }: CustomersViewProps) {
     setPhone(customer.telefono ?? '');
     setEmail(customer.correo ?? '');
     setAddress(customer.direccion ?? '');
+    setCreditLimitUsd(customer.limite_credito_usd ?? '0.00');
+    setCreditDays(String(customer.dias_credito ?? 0));
     setActive(customer.activo);
     setFormError(null);
     setModalOpen(true);
@@ -122,6 +128,8 @@ export function CustomersView({ canManage }: CustomersViewProps) {
         telefono: phone.trim() || null,
         correo: email.trim() || null,
         direccion: address.trim() || null,
+        limite_credito_usd: creditLimitUsd.trim() || '0.00',
+        dias_credito: parseInt(creditDays, 10) || 0,
         activo: active,
       };
       if (editing) {
@@ -146,9 +154,10 @@ export function CustomersView({ canManage }: CustomersViewProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      <ScreenHeader
-        title="Clientes"
-        subtitle="Directorio de cédulas y RIF para facturación y comprobantes."
+      <div data-tour="customers-header">
+        <ScreenHeader
+          title="Clientes"
+          subtitle="Directorio de cédulas y RIF para facturación y comprobantes."
         action={
           canManage ? (
             <Button
@@ -163,6 +172,7 @@ export function CustomersView({ canManage }: CustomersViewProps) {
           ) : undefined
         }
       />
+      </div>
 
       <div className="overflow-hidden rounded-lg border border-line-subtle bg-surface">
         <SearchFilterBar
@@ -356,6 +366,25 @@ export function CustomersView({ canManage }: CustomersViewProps) {
           onChange={(e) => setAddress(e.target.value)}
           placeholder="Opcional"
         />
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <InputField
+            label="Límite de crédito USD"
+            inputMode="decimal"
+            tabular
+            hint="0,00 = sin límite configurado"
+            value={creditLimitUsd}
+            onChange={(e) => setCreditLimitUsd(e.target.value)}
+          />
+          <InputField
+            label="Días de crédito"
+            inputMode="numeric"
+            tabular
+            hint="Ej. 15 o 30 días"
+            value={creditDays}
+            onChange={(e) => setCreditDays(e.target.value.replace(/\D/g, ''))}
+          />
+        </div>
 
         {editing && (
           <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-[13px] font-medium text-ink-primary">

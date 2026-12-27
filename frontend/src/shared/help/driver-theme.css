@@ -1,0 +1,123 @@
+/* ============================================================================
+ * Mostra — Adaptación visual de driver.js al sistema DMR Stack (light / dark)
+ * ============================================================================ */
+
+.driver-popover.mostra-tour-popover {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  box-shadow: var(--shadow-floating-value);
+  font-family: var(--font-family-sans);
+  max-width: 340px;
+  padding: 16px;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-title {
+  color: var(--text-primary);
+  font-family: var(--font-family-sans);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 0;
+  padding-right: 26px;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-description {
+  color: var(--text-secondary);
+  font-family: var(--font-family-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 8px 0 0;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-progress-text {
+  color: var(--text-muted);
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-close-btn {
+  color: var(--text-secondary);
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-close-btn:hover,
+.driver-popover.mostra-tour-popover .driver-popover-close-btn:focus-visible {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-footer {
+  margin-top: 14px;
+  gap: 8px;
+  align-items: center;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-navigation-btns {
+  gap: 6px;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-prev-btn,
+.driver-popover.mostra-tour-popover .driver-popover-next-btn {
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  font-weight: 600;
+  text-shadow: none;
+  border-radius: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-prev-btn {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-prev-btn:hover {
+  background-color: var(--bg-subtle);
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-next-btn {
+  background-color: var(--brand-primary);
+  color: var(--brand-primary-fg);
+  border: 1px solid var(--brand-primary);
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-next-btn:hover {
+  background-color: var(--brand-primary-hover);
+  border-color: var(--brand-primary-hover);
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-arrow-side-left.driver-popover-arrow {
+  border-left-color: var(--bg-elevated);
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-arrow-side-right.driver-popover-arrow {
+  border-right-color: var(--bg-elevated);
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-arrow-side-top.driver-popover-arrow {
+  border-top-color: var(--bg-elevated);
+}
+
+.driver-popover.mostra-tour-popover .driver-popover-arrow-side-bottom.driver-popover-arrow {
+  border-bottom-color: var(--bg-elevated);
+}
+
+.driver-active-element {
+  border-radius: 8px;
+}

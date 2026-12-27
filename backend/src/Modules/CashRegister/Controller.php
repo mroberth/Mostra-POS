@@ -9,6 +9,7 @@ use PosCore\Core\Database\Connection;
 use PosCore\Core\Http\Request;
 use PosCore\Core\Http\Response;
 use PosCore\Modules\ExchangeRates\ExchangeRateRepository;
+use PosCore\Modules\Settings\SettingsRepository;
 
 function makeCashRegisterService(): CashRegisterService
 {
@@ -19,6 +20,7 @@ function makeCashRegisterService(): CashRegisterService
         cashRepo: new CashRegisterRepository($pdo),
         rateRepo: new ExchangeRateRepository($pdo),
         auditLogger: new AuditLogger($pdo),
+        settingsRepo: new SettingsRepository($pdo),
     );
 }
 
@@ -60,7 +62,7 @@ function openCashSessionController(Request $request): void
 function getCashSessionFlowController(Request $request): void
 {
     $sessionId = (int) ($request->param('id') ?? 0);
-    Response::json(makeCashRegisterService()->getSessionFlow($sessionId));
+    Response::json(makeCashRegisterService()->getSessionFlow($sessionId, $request->user()));
 }
 
 function createCashMovementController(Request $request): void

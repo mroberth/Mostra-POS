@@ -307,4 +307,27 @@
   html[data-print-mode='report'] [data-print-report] .print\:block {
     display: block !important;
   }
+
+  /* Modo habladores de anaquel (PER-03): hoja Carta limpia con etiquetas */
+  html[data-print-mode='labels'] body * {
+    visibility: hidden !important;
+  }
+
+  html[data-print-mode='labels'] [data-print-labels],
+  html[data-print-mode='labels'] [data-print-labels] * {
+    visibility: visible !important;
+  }
+
+  html[data-print-mode='labels'] [data-print-labels] {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    background: var(--bg-surface) !important;
+    padding: 6mm !important;
+  }
+
+  html[data-print-mode='labels'] [data-print-labels] article {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
 }

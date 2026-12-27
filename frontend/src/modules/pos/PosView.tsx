@@ -11,8 +11,10 @@ import {
   MinusIcon,
   PackageIcon,
   PlusIcon,
+  ReceiptIcon,
   SearchIcon,
   SelectField,
+  SettingsIcon,
   StateView,
   StatusBadge,
   TrashIcon,
@@ -27,24 +29,31 @@ import {
   type BarcodeScanMeta,
   type ScannerConnectionState,
 } from '../../shared/scanning/useBarcodeScanner';
+import { decodeScaleEan13 } from '../../shared/scanning/ean13Scale';
 import { formatRateBCV, formatUSD, formatVES } from '../../shared/utils/money';
 import { cashApi } from '../cash/cashApi';
 import type { CashSession, CashSessionFlow } from '../cash/types';
 import { catalogApi } from '../catalog/catalogApi';
 import type { ProductItem } from '../catalog/types';
 import { settingsApi } from '../settings/settingsApi';
+import type { UserTerminalPreferences } from '../settings/types';
 import { customersApi } from './customersApi';
 import type { CustomerItem, DocumentType } from './customerTypes';
 import { PaymentModal } from './PaymentModal';
+import { quotesApi, type PreparedQuoteCart } from './quotesApi';
+import type { CashRoundingStep } from './changeSuggester';
+import { HelpTip } from '../../shared/help';
 import { calculateCart, resolveCatalogDisplayPrice } from './posMath';
 import { ReceiptPreviewModal } from './ReceiptPreviewModal';
 import { salesApi } from './salesApi';
-import type {
-  CartLine,
-  HeldTicketItem,
-  PaymentEntry,
-  PriceMode,
-  SaleDetail,
+import {
+  PAYMENT_METHODS_META,
+  type CartLine,
+  type HeldTicketItem,
+  type PaymentEntry,
+  type PaymentMethod,
+  type PriceMode,
+  type SaleDetail,
 } from './types';
 
 export interface PosViewProps {
@@ -53,6 +62,8 @@ export interface PosViewProps {
   canDiscountManual: boolean;
   canOpenCash: boolean;
   canViewFlow: boolean;
+  pendingQuote?: PreparedQuoteCart | null;
+  onPendingQuoteConsumed?: () => void;
   onRateRefresh: (newRate: string | null) => void;
   onGoToCash: () => void;
   onScannerStatusChange?: (status: ScannerConnectionState) => void;
@@ -79,6 +90,8 @@ export function PosView({
   canDiscountManual,
   canOpenCash,
   canViewFlow,
+  pendingQuote = null,
+  onPendingQuoteConsumed,
   onRateRefresh,
   onGoToCash,
   onScannerStatusChange,
@@ -96,6 +109,25 @@ export function PosView({
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [igtfEnabled, setIgtfEnabled] = useState(false);
   const [igtfRatePercent, setIgtfRatePercent] = useState('3.00');
+  const [roundingStepVes, setRoundingStepVes] = useState<CashRoundingStep>(0);
+  const [availableDrawerUsd, setAvailableDrawerUsd] = useState<string | null>(null);
+
+  // Preferencias por usuario y terminal (PER-04)
+  const [prefsModalOpen, setPrefsModalOpen] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
+  const [showPhotos, setShowPhotos] = useState(true);
+  const [catalogDensity, setCatalogDensity] = useState<'tactil' | 'compacta'>('tactil');
+  const [primaryCurrency, setPrimaryCurrency] = useState<'USD' | 'VES'>('USD');
+  const [paymentOrder, setPaymentOrder] = useState<PaymentMethod[]>([
+    'efectivo_ves',
+    'efectivo_usd',
+    'pago_movil',
+    'debito',
+    'credito',
+    'biopago',
+    'zelle',
+  ]);
 
   // Catálogo / escáner
   const [query, setQuery] = useState('');
@@ -110,6 +142,18 @@ export function PosView({
   const [globalMode, setGlobalMode] = useState<PriceMode>('auto');
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerItem | null>(null);
   const [activeHeldTicketId, setActiveHeldTicketId] = useState<number | null>(null);
+  const [activeQuoteId, setActiveQuoteId] = useState<number | null>(null);
+  const [activeQuoteNumber, setActiveQuoteNumber] = useState<string | null>(null);
+
+  // Guardar carrito como presupuesto (OPE-05)
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false);
+  const [quoteValidUntil, setQuoteValidUntil] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [quoteNotes, setQuoteNotes] = useState('');
+  const [savingQuote, setSavingQuote] = useState(false);
 
   // Confirmaciones destructivas
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -153,8 +197,10 @@ export function PosView({
   const anyModalOpen =
     paymentModalOpen ||
     heldModalOpen ||
+    quoteModalOpen ||
     customerModalOpen ||
     flowModalOpen ||
+    prefsModalOpen ||
     lastSale !== null ||
     confirmClearOpen ||
     ticketToDiscard !== null;
@@ -182,16 +228,33 @@ export function PosView({
     setCheckingSession(true);
     setBootstrapError(null);
     try {
-      const [sessionRes, settingsRes, heldRes] = await Promise.all([
+      const [sessionRes, settingsRes, heldRes, prefsRes] = await Promise.all([
         cashApi.getActiveSession(terminalCode),
         settingsApi.getAll(),
         salesApi.listHeldTickets(terminalCode),
+        settingsApi.getUserPreferences(terminalCode).catch(() => null),
       ]);
       setCashSession(sessionRes.data);
       const vals = settingsRes.data.valores;
       setIgtfEnabled(Boolean(vals['fiscal.igtf_habilitado']));
       setIgtfRatePercent(String(vals['fiscal.tasa_igtf'] ?? '3.00'));
+      const rawStep = Number(vals['caja.redondeo_efectivo_ves'] ?? '0');
+      setRoundingStepVes(rawStep === 1 || rawStep === 5 || rawStep === 10 ? rawStep : 0);
       setHeldTickets(heldRes.data);
+      if (prefsRes?.data) {
+        const p: UserTerminalPreferences = prefsRes.data;
+        setFavoriteIds(p.productos_favoritos ?? []);
+        setShowPhotos(Boolean(p.mostrar_fotos));
+        setCatalogDensity(p.densidad_catalogo === 'compacta' ? 'compacta' : 'tactil');
+        setPrimaryCurrency(p.moneda_protagonista === 'VES' ? 'VES' : 'USD');
+        if (Array.isArray(p.orden_metodos_pago) && p.orden_metodos_pago.length > 0) {
+          setPaymentOrder(
+            p.orden_metodos_pago.filter((m): m is PaymentMethod => m in PAYMENT_METHODS_META),
+          );
+        }
+      } else if (vals['perfil.moneda_protagonista'] === 'VES') {
+        setPrimaryCurrency('VES');
+      }
     } catch (err) {
       setBootstrapError(
         err instanceof ApiClientError
@@ -247,13 +310,37 @@ export function PosView({
     return () => window.clearTimeout(id);
   }, [query, loadProducts]);
 
+  // Cargar presupuesto enviado desde la vista de Presupuestos (1 clic -> tasa BCV actual)
+  useEffect(() => {
+    if (!pendingQuote) return;
+    setCart(
+      pendingQuote.items.map((item) => ({
+        product: item.product,
+        cantidad: item.cantidad,
+        tarifa_forzada: item.tarifa_forzada,
+        descuento_usd: item.descuento_usd,
+      })),
+    );
+    setGlobalMode(pendingQuote.modo_tarifa);
+    setSelectedCustomer(pendingQuote.cliente);
+    setActiveHeldTicketId(null);
+    setActiveQuoteId(pendingQuote.presupuesto_id);
+    setActiveQuoteNumber(pendingQuote.numero_presupuesto);
+    setMobilePane('ticket');
+    showToast(
+      `Presupuesto ${pendingQuote.numero_presupuesto} cargado a la tasa BCV vigente`,
+      'success',
+    );
+    onPendingQuoteConsumed?.();
+  }, [pendingQuote, onPendingQuoteConsumed, showToast]);
+
   const cartSummary = useMemo(
     () => calculateCart(cart, activeBcvRate, globalMode),
     [cart, activeBcvRate, globalMode],
   );
 
   const addToCart = useCallback(
-    (product: ProductItem) => {
+    (product: ProductItem, overrideQty?: string) => {
       const displayPrice = resolveCatalogDisplayPrice(product, globalMode, activeBcvRate);
       if (!decIsPositive(displayPrice.unitUsd, 2) && !(displayPrice.isFixedVes && displayPrice.unitVes && decIsPositive(displayPrice.unitVes, 2))) {
         showToast(
@@ -263,6 +350,8 @@ export function PosView({
         return;
       }
 
+      const qtyToAdd = overrideQty && decIsPositive(overrideQty, 3) ? overrideQty : '1.000';
+
       setCart((prev) => {
         const existingIdx = prev.findIndex((item) => item.product.id === product.id);
         if (existingIdx >= 0) {
@@ -271,7 +360,7 @@ export function PosView({
           next[existingIdx] = {
             ...next[existingIdx],
             product,
-            cantidad: decAdd(currentQty, '1', 3),
+            cantidad: decAdd(currentQty, qtyToAdd, 3),
           };
           return next;
         }
@@ -279,7 +368,7 @@ export function PosView({
           ...prev,
           {
             product,
-            cantidad: '1.000',
+            cantidad: qtyToAdd,
             tarifa_forzada: 'auto',
             descuento_usd: '0.00',
           },
@@ -365,6 +454,49 @@ export function PosView({
       const trimmed = rawCode.trim();
       if (!trimmed) return;
       const lower = trimmed.toLowerCase();
+
+      // Decodificador de balanza electrónica EAN-13 (prefijos 20-29, COM-04)
+      const scaleData = decodeScaleEan13(trimmed);
+      if (scaleData) {
+        const pluClean = scaleData.plu.replace(/^0+/, '') || scaleData.plu;
+        const scaleLocal = products.find(
+          (p) =>
+            p.sku === scaleData.plu ||
+            p.sku === pluClean ||
+            p.codigo_barras === scaleData.plu,
+        );
+        const resolveAndAddScale = (prod: ProductItem) => {
+          const qty = scaleData.mode === 'peso' && scaleData.weightKg ? scaleData.weightKg : '1.000';
+          addToCart(prod, qty);
+          if (!meta) setQuery('');
+          showToast(
+            scaleData.mode === 'peso'
+              ? `Balanza: ${prod.nombre} (${qty} kg)`
+              : `Balanza: ${prod.nombre} (etiqueta precio ${scaleData.encodedPrice})`,
+            'success',
+          );
+        };
+        if (scaleLocal) {
+          resolveAndAddScale(scaleLocal);
+          return;
+        }
+        setScanningLookup(true);
+        try {
+          const res = await catalogApi.listProducts({ q: pluClean, activo: '1', limite: 10 });
+          const found = res.data.items.find(
+            (p) =>
+              p.sku === scaleData.plu ||
+              p.sku === pluClean ||
+              p.codigo_barras === scaleData.plu,
+          );
+          if (found) {
+            resolveAndAddScale(found);
+            return;
+          }
+        } finally {
+          setScanningLookup(false);
+        }
+      }
 
       const exactLocal = products.find(
         (p) =>
@@ -472,7 +604,20 @@ export function PosView({
     }
     setPaymentError(null);
     setPaymentModalOpen(true);
-  }, [bootstrapError, cart.length, cashSession, hasValidBcvRate, showToast]);
+
+    if (canViewFlow && cashSession) {
+      cashApi
+        .getSessionFlow(cashSession.id)
+        .then((res) => {
+          setAvailableDrawerUsd(
+            res.data.cierre_ciego_activo ? null : res.data.totales_usd.efectivo_esperado,
+          );
+        })
+        .catch(() => setAvailableDrawerUsd(null));
+    } else {
+      setAvailableDrawerUsd(null);
+    }
+  }, [bootstrapError, canViewFlow, cart.length, cashSession, hasValidBcvRate, showToast]);
 
   // Atajos de teclado oficiales: F2, F4, F6, F8, F10 (bloqueados si hay un modal abierto)
   useEffect(() => {
@@ -515,6 +660,7 @@ export function PosView({
         modo_tarifa: globalMode,
         expected_exchange_rate: activeBcvRate,
         ticket_en_espera_id: activeHeldTicketId,
+        presupuesto_id: activeQuoteId,
         items: cart.map((item) => ({
           producto_id: item.product.id,
           cantidad: decRound(item.cantidad, 3),
@@ -526,12 +672,16 @@ export function PosView({
           moneda: p.moneda,
           monto: decRound(p.monto, 2),
           referencia: p.referencia.trim() || null,
+          banco_codigo: p.banco_codigo?.trim() || null,
+          dato_pagador: p.dato_pagador?.trim() || null,
         })),
         vueltos: changes.map((c) => ({
           metodo_pago: c.metodo_pago,
           moneda: c.moneda,
           monto: decRound(c.monto, 2),
           referencia: c.referencia.trim() || null,
+          banco_codigo: c.banco_codigo?.trim() || null,
+          dato_pagador: c.dato_pagador?.trim() || null,
         })),
       });
 
@@ -540,6 +690,8 @@ export function PosView({
       setCart([]);
       setSelectedCustomer(null);
       setActiveHeldTicketId(null);
+      setActiveQuoteId(null);
+      setActiveQuoteNumber(null);
       showToast(`Venta ${res.data.numero_venta} completada`, 'success');
       void loadProducts(query);
       salesApi
@@ -564,6 +716,40 @@ export function PosView({
       }
     } finally {
       setSubmittingSale(false);
+    }
+  };
+
+  const handleSaveAsQuote = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (cart.length === 0) return;
+    setSavingQuote(true);
+    try {
+      const res = await quotesApi.create({
+        cliente_id: selectedCustomer?.id ?? null,
+        modo_tarifa: globalMode,
+        valido_hasta: quoteValidUntil,
+        notas: quoteNotes.trim() || null,
+        items: cart.map((item) => ({
+          producto_id: item.product.id,
+          cantidad: decRound(item.cantidad, 3),
+          tarifa_forzada: item.tarifa_forzada,
+          descuento_usd: decRound(item.descuento_usd || '0.00', 2),
+        })),
+      });
+      setQuoteModalOpen(false);
+      setQuoteNotes('');
+      showToast(
+        `Presupuesto ${res.data.numero_presupuesto} guardado (revísalo en Presupuestos)`,
+        'success',
+      );
+      focusScanner();
+    } catch (err) {
+      showToast(
+        err instanceof ApiClientError ? err.message : 'No se pudo guardar el presupuesto.',
+        'error',
+      );
+    } finally {
+      setSavingQuote(false);
     }
   };
 
@@ -792,7 +978,7 @@ export function PosView({
           }`}
         >
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line-subtle p-2.5">
-            <div className="relative min-w-[200px] flex-1">
+            <div data-tour="pos-scanner" className="relative min-w-[200px] flex-1">
               <SearchIcon
                 size={16}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
@@ -814,6 +1000,7 @@ export function PosView({
             <Button
               variant="secondary"
               size="md"
+              data-tour="pos-held"
               className="min-h-[44px]"
               leftIcon={<ClockIcon size={16} />}
               onClick={() => setHeldModalOpen(true)}
@@ -825,6 +1012,7 @@ export function PosView({
               <Button
                 variant="secondary"
                 size="md"
+                data-tour="pos-flow"
                 className="min-h-[44px]"
                 leftIcon={<WalletIcon size={16} />}
                 onClick={handleOpenFlow}
@@ -832,7 +1020,36 @@ export function PosView({
                 Flujo (F6)
               </Button>
             )}
+
+            <button
+              type="button"
+              aria-label="Preferencias de esta caja"
+              title="Preferencias de esta caja (fotos, densidad, moneda, métodos)"
+              onClick={() => setPrefsModalOpen(true)}
+              className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line-strong bg-surface text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+            >
+              <SettingsIcon size={16} />
+            </button>
           </div>
+
+          {/* Barra rápida de productos favoritos fijados por turno (PER-04) */}
+          {favoriteIds.length > 0 && products.some((p) => favoriteIds.includes(p.id)) && (
+            <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line-subtle bg-canvas px-2.5 py-1.5">
+              <span className="shrink-0 text-[11px] font-bold text-ink-secondary">Favoritos:</span>
+              {products
+                .filter((p) => favoriteIds.includes(p.id))
+                .map((fav) => (
+                  <button
+                    key={fav.id}
+                    type="button"
+                    onClick={() => addToCart(fav)}
+                    className="min-h-[34px] shrink-0 cursor-pointer rounded-md border border-line-subtle bg-surface px-2.5 text-[12px] font-semibold text-ink-primary hover:border-line-focus"
+                  >
+                    {fav.nombre}
+                  </button>
+                ))}
+            </div>
+          )}
 
           <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
             {loadingProducts ? (
@@ -858,9 +1075,16 @@ export function PosView({
               />
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+                <div
+                  className={`grid gap-2 ${
+                    catalogDensity === 'compacta'
+                      ? 'grid-cols-2 sm:grid-cols-4 xl:grid-cols-5'
+                      : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4'
+                  }`}
+                >
                   {products.map((product) => {
-                    const thumb = resolveMediaUrl(product.ruta_imagen_miniatura);
+                    const thumb = showPhotos ? resolveMediaUrl(product.ruta_imagen_miniatura) : null;
+                    const isFavorite = favoriteIds.includes(product.id);
                     const stockVal = product.stock_actual || '0';
                     const isOutOfStock =
                       product.controla_inventario && decCompare(stockVal, '0', 3) <= 0;
@@ -871,14 +1095,57 @@ export function PosView({
                     );
 
                     return (
-                      <button
+                      <div
                         key={product.id}
-                        type="button"
-                        onClick={() => addToCart(product)}
-                        className="group flex min-h-[88px] cursor-pointer flex-col overflow-hidden rounded-lg border border-line-subtle bg-surface text-left transition-colors hover:border-line-focus hover:bg-subtle/40 active:bg-subtle"
+                        className={`group relative flex flex-col overflow-hidden rounded-lg border bg-surface transition-colors hover:border-line-focus ${
+                          isFavorite ? 'border-line-focus' : 'border-line-subtle'
+                        } ${catalogDensity === 'compacta' ? 'min-h-[70px]' : 'min-h-[88px]'}`}
                       >
+                        <button
+                          type="button"
+                          aria-label={
+                            isFavorite
+                              ? `Quitar ${product.nombre} de favoritos`
+                              : `Fijar ${product.nombre} como favorito`
+                          }
+                          title={isFavorite ? 'Quitar de favoritos' : 'Fijar como favorito'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const nextFavs = isFavorite
+                              ? favoriteIds.filter((id) => id !== product.id)
+                              : favoriteIds.length >= 24
+                                ? favoriteIds
+                                : [...favoriteIds, product.id];
+                            setFavoriteIds(nextFavs);
+                            void settingsApi
+                              .updateUserPreferences({
+                                terminal_codigo: terminalCode,
+                                productos_favoritos: nextFavs,
+                              })
+                              .catch(() => {
+                                setFavoriteIds(favoriteIds);
+                                showToast('No se pudo guardar el favorito.', 'warning');
+                              });
+                          }}
+                          className={`absolute right-1.5 top-1.5 z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border text-[12px] leading-none transition-colors ${
+                            isFavorite
+                              ? 'border-brand-accent bg-brand-accent text-brand-accent-fg'
+                              : 'border-line-subtle bg-surface/90 text-ink-muted hover:text-ink-primary'
+                          }`}
+                        >
+                          {isFavorite ? '★' : '☆'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => addToCart(product)}
+                          className="flex flex-1 cursor-pointer flex-col text-left hover:bg-subtle/40 active:bg-subtle"
+                        >
                         {thumb && (
-                          <div className="relative h-20 w-full shrink-0 overflow-hidden bg-subtle">
+                          <div
+                            className={`relative w-full shrink-0 overflow-hidden bg-subtle ${
+                              catalogDensity === 'compacta' ? 'h-14' : 'h-20'
+                            }`}
+                          >
                             <img
                               src={thumb}
                               alt={product.nombre}
@@ -890,7 +1157,11 @@ export function PosView({
                           </div>
                         )}
 
-                        <div className="flex flex-1 flex-col justify-between gap-1.5 p-2.5">
+                        <div
+                          className={`flex flex-1 flex-col justify-between gap-1 ${
+                            catalogDensity === 'compacta' ? 'p-2 pr-8' : 'p-2.5 pr-8'
+                          }`}
+                        >
                           <div className="space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1">
                               {isOutOfStock && (
@@ -914,22 +1185,38 @@ export function PosView({
                             <p className="line-clamp-2 text-[13px] leading-snug font-semibold text-ink-primary">
                               {product.nombre}
                             </p>
-                            <p className="font-mono text-[11px] text-ink-secondary">
-                              {product.sku}
-                            </p>
-                          </div>
-                          <div className="tabular-nums">
-                            <p className="text-[14px] font-bold text-ink-primary">
-                              {formatUSD(displayPrice.unitUsd)}
-                            </p>
-                            {displayPrice.unitVes && (
-                              <p className="text-[11px] font-semibold text-ink-secondary">
-                                {formatVES(displayPrice.unitVes)}
+                            {catalogDensity !== 'compacta' && (
+                              <p className="font-mono text-[11px] text-ink-secondary">
+                                {product.sku}
                               </p>
                             )}
                           </div>
+                          <div className="tabular-nums">
+                            {primaryCurrency === 'VES' && displayPrice.unitVes ? (
+                              <>
+                                <p className="text-[14px] font-bold text-ink-primary">
+                                  {formatVES(displayPrice.unitVes)}
+                                </p>
+                                <p className="text-[11px] font-semibold text-ink-secondary">
+                                  {formatUSD(displayPrice.unitUsd)}
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-[14px] font-bold text-ink-primary">
+                                  {formatUSD(displayPrice.unitUsd)}
+                                </p>
+                                {displayPrice.unitVes && (
+                                  <p className="text-[11px] font-semibold text-ink-secondary">
+                                    {formatVES(displayPrice.unitVes)}
+                                  </p>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
-                      </button>
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -977,6 +1264,7 @@ export function PosView({
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-3 py-2">
             <button
               type="button"
+              data-tour="pos-customer"
               onClick={() => {
                 setCustomerTab('search');
                 setCreateCustomerError(null);
@@ -995,6 +1283,7 @@ export function PosView({
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
+                data-tour="pos-rate-mode"
                 onClick={toggleGlobalMode}
                 aria-pressed={globalMode !== 'auto'}
                 title="Cambiar tarifa Auto / Mayor / Detal (F4)"
@@ -1009,18 +1298,45 @@ export function PosView({
                 {modeBadgeLabel} (F4)
               </button>
               {cart.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearOpen(true)}
-                  aria-label="Vaciar ticket"
-                  title="Vaciar ticket"
-                  className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-ink-secondary hover:bg-status-danger-bg hover:text-status-danger"
-                >
-                  <TrashIcon size={16} />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setQuoteModalOpen(true)}
+                    aria-label="Guardar como presupuesto"
+                    title="Guardar como presupuesto"
+                    className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-ink-secondary hover:bg-brand-tint hover:text-ink-primary"
+                  >
+                    <ReceiptIcon size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearOpen(true)}
+                    aria-label="Vaciar ticket"
+                    title="Vaciar ticket"
+                    className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-ink-secondary hover:bg-status-danger-bg hover:text-status-danger"
+                  >
+                    <TrashIcon size={16} />
+                  </button>
+                </>
               )}
             </div>
           </div>
+
+          {activeQuoteNumber && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line-subtle bg-brand-tint px-3 py-1.5 text-[12px] font-semibold text-ink-primary">
+              <span>Convertido desde presupuesto {activeQuoteNumber} (tasa BCV actual)</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveQuoteId(null);
+                  setActiveQuoteNumber(null);
+                }}
+                className="cursor-pointer text-[11px] font-bold text-ink-secondary hover:text-ink-primary"
+              >
+                Desvincular
+              </button>
+            </div>
+          )}
 
           {/* Líneas del carrito (única área con scroll vertical) */}
           <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line-subtle">
@@ -1118,14 +1434,17 @@ export function PosView({
           </div>
 
           {/* Zona fija inferior: totales bimonetarios + botón Cobrar (sin scroll) */}
-          <div className="shrink-0 space-y-2 border-t border-line-subtle bg-canvas p-3">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-ink-secondary tabular-nums">
-              <div className="flex justify-between gap-2">
+          <div data-tour="pos-totals" className="shrink-0 space-y-2 border-t border-line-subtle bg-canvas p-3">
+            <div className="grid grid-cols-2 items-center gap-x-4 gap-y-1 text-[12px] leading-none text-ink-secondary tabular-nums">
+              <div className="flex min-h-5 items-center justify-between gap-2">
                 <span>Subtotal</span>
                 <span>{formatUSD(cartSummary.subtotal_usd)}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span>IVA</span>
+              <div className="flex min-h-5 items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1">
+                  <span>IVA</span>
+                  <HelpTip termId="iva" />
+                </span>
                 <span>{formatUSD(cartSummary.iva_usd)}</span>
               </div>
               {decIsPositive(cartSummary.descuento_usd, 2) && (
@@ -1139,18 +1458,37 @@ export function PosView({
             <div className="overflow-hidden rounded-lg border border-line-subtle bg-surface tabular-nums">
               <div className="h-[2px] w-full bg-brand-accent" aria-hidden="true" />
               <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 px-3 py-2">
-                <div>
-                  <p className="text-[11px] font-semibold text-ink-secondary">Total USD</p>
-                  <p className="text-[22px] leading-tight font-bold text-ink-primary">
-                    {formatUSD(cartSummary.total_sin_igtf_usd)}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[11px] font-semibold text-ink-secondary">Total Bolívares</p>
-                  <p className="text-[19px] leading-tight font-bold text-brand-interactive">
-                    {formatVES(cartSummary.total_sin_igtf_ves)}
-                  </p>
-                </div>
+                {primaryCurrency === 'VES' ? (
+                  <>
+                    <div>
+                      <p className="text-[11px] font-semibold text-ink-secondary">Total Bolívares</p>
+                      <p className="text-[22px] leading-tight font-bold text-brand-interactive">
+                        {formatVES(cartSummary.total_sin_igtf_ves)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[11px] font-semibold text-ink-secondary">Total USD</p>
+                      <p className="text-[19px] leading-tight font-bold text-ink-primary">
+                        {formatUSD(cartSummary.total_sin_igtf_usd)}
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <p className="text-[11px] font-semibold text-ink-secondary">Total USD</p>
+                      <p className="text-[22px] leading-tight font-bold text-ink-primary">
+                        {formatUSD(cartSummary.total_sin_igtf_usd)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[11px] font-semibold text-ink-secondary">Total Bolívares</p>
+                      <p className="text-[19px] leading-tight font-bold text-brand-interactive">
+                        {formatVES(cartSummary.total_sin_igtf_ves)}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -1178,6 +1516,7 @@ export function PosView({
             <Button
               variant="primary"
               size="lg"
+              data-tour="pos-charge"
               className="min-h-[48px] w-full justify-between px-4 text-[15px]"
               disabled={!canCharge}
               onClick={openPaymentModal}
@@ -1189,6 +1528,137 @@ export function PosView({
         </section>
       </div>
 
+      {/* Modal Preferencias por usuario y terminal (PER-04) */}
+      <FormModal
+        isOpen={prefsModalOpen}
+        title="Preferencias de caja"
+        subtitle={`Ajustes personales guardados para ${terminalCode}.`}
+        onClose={() => {
+          setPrefsModalOpen(false);
+          focusScanner();
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSavingPrefs(true);
+          void settingsApi
+            .updateUserPreferences({
+              terminal_codigo: terminalCode,
+              productos_favoritos: favoriteIds,
+              mostrar_fotos: showPhotos,
+              densidad_catalogo: catalogDensity,
+              orden_metodos_pago: paymentOrder,
+              moneda_protagonista: primaryCurrency,
+            })
+            .then(() => {
+              showToast('Preferencias guardadas', 'success');
+              setPrefsModalOpen(false);
+              focusScanner();
+            })
+            .catch((err) => {
+              showToast(
+                err instanceof ApiClientError
+                  ? err.message
+                  : 'No se pudieron guardar las preferencias.',
+                'error',
+              );
+            })
+            .finally(() => setSavingPrefs(false));
+        }}
+        submitLabel="Guardar preferencias"
+        isSubmitting={savingPrefs}
+      >
+        <div className="space-y-4">
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-md border border-line-subtle bg-canvas px-3 py-2 text-[14px] text-ink-primary">
+            <input
+              type="checkbox"
+              checked={showPhotos}
+              onChange={(e) => setShowPhotos(e.target.checked)}
+              className="h-4 w-4 rounded-xs border border-line-strong"
+            />
+            <span>Mostrar fotografías en las tarjetas de producto</span>
+          </label>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <SelectField
+              label="Densidad del catálogo"
+              value={catalogDensity}
+              onChange={(e) =>
+                setCatalogDensity(e.target.value === 'compacta' ? 'compacta' : 'tactil')
+              }
+              options={[
+                { value: 'tactil', label: 'Táctil (tarjetas amplias)' },
+                { value: 'compacta', label: 'Compacta (más productos)' },
+              ]}
+            />
+            <SelectField
+              label="Moneda protagonista"
+              value={primaryCurrency}
+              onChange={(e) => setPrimaryCurrency(e.target.value === 'VES' ? 'VES' : 'USD')}
+              options={[
+                { value: 'USD', label: 'Dólares (USD) primero' },
+                { value: 'VES', label: 'Bolívares (Bs) primero' },
+              ]}
+            />
+          </div>
+
+          <div className="space-y-2 border-t border-line-subtle pt-3">
+            <p className="text-[13px] font-bold text-ink-primary">
+              Orden de métodos de pago rápido (los 4 primeros aparecen en Cobrar)
+            </p>
+            <ul className="divide-y divide-line-subtle rounded-md border border-line-subtle bg-canvas">
+              {paymentOrder.map((method, idx) => (
+                <li
+                  key={method}
+                  className="flex items-center justify-between gap-2 px-3 py-1.5 text-[13px]"
+                >
+                  <span className="font-medium text-ink-primary">
+                    {idx + 1}. {PAYMENT_METHODS_META[method]?.label ?? method}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-[32px] min-w-[32px] px-1.5"
+                      disabled={idx === 0}
+                      aria-label={`Subir ${PAYMENT_METHODS_META[method]?.label ?? method}`}
+                      onClick={() =>
+                        setPaymentOrder((prev) => {
+                          const copy = [...prev];
+                          const [moved] = copy.splice(idx, 1);
+                          copy.splice(idx - 1, 0, moved);
+                          return copy;
+                        })
+                      }
+                    >
+                      ↑
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-[32px] min-w-[32px] px-1.5"
+                      disabled={idx === paymentOrder.length - 1}
+                      aria-label={`Bajar ${PAYMENT_METHODS_META[method]?.label ?? method}`}
+                      onClick={() =>
+                        setPaymentOrder((prev) => {
+                          const copy = [...prev];
+                          const [moved] = copy.splice(idx, 1);
+                          copy.splice(idx + 1, 0, moved);
+                          return copy;
+                        })
+                      }
+                    >
+                      ↓
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </FormModal>
+
       {/* Modal Cobro Mixto */}
       <PaymentModal
         isOpen={paymentModalOpen}
@@ -1197,6 +1667,9 @@ export function PosView({
         bcvRate={activeBcvRate ?? '1.0000'}
         igtfEnabled={igtfEnabled}
         igtfRatePercent={igtfRatePercent}
+        roundingStepVes={roundingStepVes}
+        availableDrawerUsd={availableDrawerUsd}
+        paymentMethodOrder={paymentOrder}
         isSubmitting={submittingSale}
         errorMessage={paymentError}
         onClose={() => {
@@ -1491,24 +1964,52 @@ export function PosView({
               actionLabel="Reintentar"
               onAction={() => void fetchLiveFlow()}
             />
+          ) : liveFlow.cierre_ciego_activo ? (
+            <div className="space-y-3">
+              <div
+                role="status"
+                className="rounded-lg border border-status-info-border bg-status-info-bg p-3.5 text-[13px] text-status-info"
+              >
+                <p className="font-bold">Cierre ciego activo</p>
+                <p className="mt-0.5">
+                  Los saldos esperados están ocultos para tu rol durante el turno.
+                </p>
+              </div>
+              <div className="flex justify-between rounded-md border border-line-subtle px-3 py-2.5 text-[13px]">
+                <span className="text-ink-secondary">Ventas completadas</span>
+                <strong className="text-ink-primary tabular-nums">
+                  {liveFlow.resumen_ventas.ventas_completadas}
+                </strong>
+              </div>
+            </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 tabular-nums sm:grid-cols-2">
               <div className="rounded-lg border border-line-subtle bg-canvas p-3.5">
                 <p className="text-[12px] font-semibold text-ink-secondary">Efectivo Bs</p>
                 <p className="text-[20px] font-bold text-brand-interactive">
-                  {formatVES(liveFlow.totales_ves.efectivo_esperado)}
+                  {liveFlow.totales_ves.efectivo_esperado !== null
+                    ? formatVES(liveFlow.totales_ves.efectivo_esperado)
+                    : '—'}
                 </p>
                 <p className="mt-1 text-[11px] text-ink-secondary">
-                  Otros: {formatVES(liveFlow.totales_ves.otros_metodos_neto)}
+                  Otros:{' '}
+                  {liveFlow.totales_ves.otros_metodos_neto !== null
+                    ? formatVES(liveFlow.totales_ves.otros_metodos_neto)
+                    : '—'}
                 </p>
               </div>
               <div className="rounded-lg border border-line-subtle bg-canvas p-3.5">
                 <p className="text-[12px] font-semibold text-ink-secondary">Efectivo USD</p>
                 <p className="text-[20px] font-bold text-ink-primary">
-                  {formatUSD(liveFlow.totales_usd.efectivo_esperado)}
+                  {liveFlow.totales_usd.efectivo_esperado !== null
+                    ? formatUSD(liveFlow.totales_usd.efectivo_esperado)
+                    : '—'}
                 </p>
                 <p className="mt-1 text-[11px] text-ink-secondary">
-                  Otros: {formatUSD(liveFlow.totales_usd.otros_metodos_neto)}
+                  Otros:{' '}
+                  {liveFlow.totales_usd.otros_metodos_neto !== null
+                    ? formatUSD(liveFlow.totales_usd.otros_metodos_neto)
+                    : '—'}
                 </p>
               </div>
               <div className="flex justify-between rounded-md border border-line-subtle px-3 py-2.5 text-[13px] sm:col-span-2">
@@ -1531,11 +2032,41 @@ export function PosView({
         onConfirm={() => {
           setCart([]);
           setActiveHeldTicketId(null);
+          setActiveQuoteId(null);
+          setActiveQuoteNumber(null);
           setConfirmClearOpen(false);
           showToast('Ticket vaciado', 'info');
           focusScanner();
         }}
       />
+
+      <FormModal
+        isOpen={quoteModalOpen}
+        title="Guardar como presupuesto"
+        subtitle="Emite una cotización bimonetaria con fecha de vigencia sin descontar inventario."
+        onClose={() => {
+          setQuoteModalOpen(false);
+          focusScanner();
+        }}
+        onSubmit={handleSaveAsQuote}
+        submitLabel="Guardar presupuesto"
+        isSubmitting={savingQuote}
+      >
+        <InputField
+          label="Válido hasta"
+          type="date"
+          value={quoteValidUntil}
+          onChange={(e) => setQuoteValidUntil(e.target.value)}
+          required
+        />
+        <InputField
+          label="Notas (opcional)"
+          maxLength={500}
+          value={quoteNotes}
+          onChange={(e) => setQuoteNotes(e.target.value)}
+          placeholder="Ej. Precios sujetos a cambio según tasa BCV"
+        />
+      </FormModal>
 
       <ConfirmDialog
         isOpen={ticketToDiscard !== null}

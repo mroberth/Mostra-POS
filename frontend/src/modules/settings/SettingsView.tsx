@@ -39,9 +39,21 @@ import {
 import { authApi } from '../auth/authApi';
 import type { PublicBranding, RoleItem, UserRecord } from '../auth/types';
 import { settingsApi } from './settingsApi';
-import type { SettingsResponse, TaxItem, TerminalItem } from './types';
+import { HelpTip } from '../../shared/help';
+import { BrandProfilesPanel } from './BrandProfilesPanel';
+import { ReceiptBuilderPanel } from './ReceiptBuilderPanel';
+import { ShelfLabelsPanel } from './ShelfLabelsPanel';
+import type { BackupStatus, SettingsResponse, TaxItem, TerminalItem } from './types';
 
-type SettingsTab = 'comercio' | 'impuestos' | 'terminales' | 'usuarios' | 'acerca';
+type SettingsTab =
+  | 'comercio'
+  | 'identidad'
+  | 'comprobantes'
+  | 'habladores'
+  | 'impuestos'
+  | 'terminales'
+  | 'usuarios'
+  | 'acerca';
 
 const EDITABLE_KEYS = [
   'comercio.nombre',
@@ -50,6 +62,9 @@ const EDITABLE_KEYS = [
   'comercio.telefono',
   'fiscal.igtf_habilitado',
   'fiscal.tasa_igtf',
+  'caja.cierre_ciego',
+  'caja.redondeo_efectivo_ves',
+  'tasas.alerta_horas_vencimiento',
   'impresion.pie_ticket',
   'impresion.columnas_ticket',
 ] as const;
@@ -157,6 +172,46 @@ export function SettingsView({
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [confirmRemoveLogo, setConfirmRemoveLogo] = useState(false);
   const [removingLogo, setRemovingLogo] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
+  const [runningBackup, setRunningBackup] = useState(false);
+
+  const loadBackupStatus = useCallback(async () => {
+    if (!canManageSettings) return;
+    try {
+      const res = await settingsApi.getBackupStatus();
+      setBackupStatus(res.data);
+    } catch {
+      // Silencioso; la vista principal sigue operativa
+    }
+  }, [canManageSettings]);
+
+  useEffect(() => {
+    if (activeTab === 'acerca') {
+      void loadBackupStatus();
+    }
+  }, [activeTab, loadBackupStatus]);
+
+  const handleRunBackupNow = async () => {
+    setRunningBackup(true);
+    try {
+      const res = await settingsApi.runBackupNow();
+      setBackupStatus(res.data);
+      showToast('Respaldo local creado correctamente', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof ApiClientError ? err.message : 'No se pudo generar el respaldo.',
+        'error',
+      );
+    } finally {
+      setRunningBackup(false);
+    }
+  };
+
+  const formatBytes = (bytes: number | null): string => {
+    if (bytes === null || bytes <= 0) return '0 KB';
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
 
   // Impuestos modal y confirmación
   const [taxModalOpen, setTaxModalOpen] = useState(false);
@@ -195,15 +250,17 @@ export function SettingsView({
   const settingsAbortRef = useRef<AbortController | null>(null);
   const usersAbortRef = useRef<AbortController | null>(null);
 
-  const mapServerValues = (valores: Record<string, string | boolean | null>) => {
+  const mapServerValues = (valores: Record<string, unknown>) => {
     const mapped: Record<string, string | boolean> = {};
     for (const [k, v] of Object.entries(valores)) {
       if (typeof v === 'boolean') {
         mapped[k] = v;
-      } else if (k === 'fiscal.tasa_igtf' && v !== null) {
-        mapped[k] = formatDecimalVE(v, 2);
+      } else if (k === 'fiscal.tasa_igtf' && v !== null && v !== undefined) {
+        mapped[k] = formatDecimalVE(String(v), 2);
+      } else if (v !== null && v !== undefined && typeof v !== 'object') {
+        mapped[k] = String(v);
       } else {
-        mapped[k] = v ?? '';
+        mapped[k] = '';
       }
     }
     return mapped;
@@ -306,7 +363,7 @@ export function SettingsView({
     for (const key of EDITABLE_KEYS) {
       const current = formValues[key];
       const saved = savedValues[key];
-      if (typeof saved === 'boolean' || key === 'fiscal.igtf_habilitado') {
+      if (typeof saved === 'boolean' || key === 'fiscal.igtf_habilitado' || key === 'caja.cierre_ciego') {
         if (Boolean(current) !== Boolean(saved)) {
           diff[key] = Boolean(current);
         }
@@ -743,6 +800,9 @@ export function SettingsView({
 
   const subTabs = [
     { id: 'comercio', label: 'Comercio y operación' },
+    { id: 'identidad', label: 'Perfil e identidad' },
+    { id: 'comprobantes', label: 'Comprobantes' },
+    { id: 'habladores', label: 'Habladores' },
     { id: 'impuestos', label: 'Impuestos' },
     ...(canManageSettings ? [{ id: 'terminales', label: 'Terminales' }] : []),
     ...(canManageUsers ? [{ id: 'usuarios', label: 'Usuarios y roles' }] : []),
@@ -765,13 +825,15 @@ export function SettingsView({
 
   return (
     <div className="flex flex-col gap-5">
-      <ScreenHeader
-        title="Configuración"
-        subtitle="Identidad del comercio, impuestos, cajas conectadas y control de acceso."
+      <div data-tour="settings-header">
+        <ScreenHeader
+          title="Configuración"
+          subtitle="Identidad del comercio, impuestos, cajas conectadas y control de acceso."
         subTabs={subTabs}
         activeSubTab={activeTab}
         onSelectSubTab={requestTabChange}
       />
+      </div>
 
       {loading && (
         <StateView kind="loading" title="Cargando configuración" skeletonLines={3} />
@@ -922,8 +984,9 @@ export function SettingsView({
 
               <div className="space-y-4 border-t border-line-subtle pt-5">
                 <div>
-                  <h2 className="text-[16px] font-bold text-ink-primary">
-                    IGTF e impresión de ticket
+                  <h2 className="inline-flex items-center gap-1 text-[16px] font-bold text-ink-primary">
+                    <span>IGTF e impresión de ticket</span>
+                    <HelpTip termId="igtf" />
                   </h2>
                   <p className="text-[13px] text-ink-secondary">
                     Cobro automático de IGTF en divisas y formato del comprobante POS-80C.
@@ -945,6 +1008,71 @@ export function SettingsView({
                   />
                   <span>Cobrar IGTF automáticamente sobre la porción pagada en divisas</span>
                 </label>
+
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-md border border-line-subtle bg-canvas px-3 py-2 text-[14px] text-ink-primary">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formValues['caja.cierre_ciego'])}
+                    onChange={(e) =>
+                      setFormValues((prev) => ({
+                        ...prev,
+                        'caja.cierre_ciego': e.target.checked,
+                      }))
+                    }
+                    disabled={!canManageSettings}
+                    className="h-4 w-4 rounded-xs border border-line-strong"
+                  />
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Cierre ciego de caja (ocultar saldos esperados al cajero)</span>
+                    <HelpTip
+                      title="Cierre ciego de caja"
+                      description="Al activarlo, el cajero ingresa cuánto efectivo contó físicamente en Bs y USD sin ver el saldo esperado ni la diferencia. Solo supervisores y administradores verán si sobró o faltó dinero."
+                    />
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <SelectField
+                    label="Redondeo en vueltos efectivo Bs"
+                    value={String(formValues['caja.redondeo_efectivo_ves'] ?? '0')}
+                    onChange={(e) =>
+                      setFormValues((prev) => ({
+                        ...prev,
+                        'caja.redondeo_efectivo_ves': e.target.value,
+                      }))
+                    }
+                    disabled={!canManageSettings}
+                    hint="Sugerencia práctica en caja cuando no hay billetes pequeños."
+                    options={[
+                      { value: '0', label: 'Desactivado (exacto)' },
+                      { value: '1', label: 'Múltiplos de 1 Bs' },
+                      { value: '5', label: 'Múltiplos de 5 Bs' },
+                      { value: '10', label: 'Múltiplos de 10 Bs' },
+                    ]}
+                  />
+                  <InputField
+                    label="Alerta tasa BCV vencida (horas)"
+                    inputMode="numeric"
+                    tabular
+                    maxLength={3}
+                    value={String(formValues['tasas.alerta_horas_vencimiento'] ?? '24')}
+                    onChange={(e) => {
+                      setFormValues((prev) => ({
+                        ...prev,
+                        'tasas.alerta_horas_vencimiento': e.target.value,
+                      }));
+                      if (settingsErrors['tasas.alerta_horas_vencimiento']) {
+                        setSettingsErrors((prev) => ({
+                          ...prev,
+                          'tasas.alerta_horas_vencimiento': '',
+                        }));
+                      }
+                    }}
+                    error={settingsErrors['tasas.alerta_horas_vencimiento'] || null}
+                    hint="Sugerido: 24 h (el BCV publica a las 4:00 p. m.)"
+                    disabled={!canManageSettings}
+                  />
+                </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className={igtfEnabled ? '' : 'opacity-60'}>
@@ -1075,6 +1203,59 @@ export function SettingsView({
             </aside>
           </div>
         </section>
+      )}
+
+      {!loading && !error && data && activeTab === 'identidad' && (
+        <BrandProfilesPanel
+          canManageSettings={canManageSettings}
+          values={data.valores}
+          onSettingsUpdated={(next) => {
+            setData(next);
+            const mapped = mapServerValues(next.valores);
+            setSavedValues(mapped);
+            setFormValues(mapped);
+          }}
+          onBrandPaletteApplied={(palette) => {
+            onBrandingUpdated({
+              nombre: String(data.valores['comercio.nombre'] ?? 'Mostra'),
+              rif: String(data.valores['comercio.rif'] ?? ''),
+              ruta_logo: (data.valores['comercio.ruta_logo'] as string | null) ?? null,
+              perfil_rubro: String(data.valores['perfil.rubro'] ?? 'general'),
+              moneda_protagonista:
+                data.valores['perfil.moneda_protagonista'] === 'VES' ? 'VES' : 'USD',
+              marca: {
+                usar_paleta_personalizada: palette.usar_paleta_personalizada,
+                color_primario: palette.color_primario,
+                color_acento: palette.color_acento,
+                color_interactivo: palette.color_interactivo,
+                fg_primario: palette.fg_primario ?? '#FFFFFF',
+                fg_acento: palette.fg_acento ?? '#0A1136',
+              },
+            });
+          }}
+        />
+      )}
+
+      {!loading && !error && data && activeTab === 'comprobantes' && (
+        <ReceiptBuilderPanel
+          canManageSettings={canManageSettings}
+          values={data.valores}
+          onSettingsUpdated={(next) => {
+            setData(next);
+            const mapped = mapServerValues(next.valores);
+            setSavedValues(mapped);
+            setFormValues(mapped);
+          }}
+        />
+      )}
+
+      {!loading && !error && data && activeTab === 'habladores' && (
+        <ShelfLabelsPanel
+          merchantName={String(data.valores['comercio.nombre'] ?? '')}
+          defaultCurrency={
+            data.valores['perfil.moneda_protagonista'] === 'VES' ? 'VES' : 'USD'
+          }
+        />
       )}
 
       {!loading && !error && data && activeTab === 'impuestos' && (
@@ -1488,6 +1669,65 @@ export function SettingsView({
                 </Button>
               )}
             </div>
+
+            {canManageSettings && (
+              <div className="space-y-3 border-t border-line-subtle pt-5 md:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[15px] font-bold text-ink-primary">Respaldo local</h3>
+                    <p className="text-[13px] text-ink-secondary">
+                      Copia de seguridad de base de datos MariaDB e imágenes de productos.
+                    </p>
+                  </div>
+                  <StatusBadge
+                    variant={
+                      backupStatus?.estado === 'al_dia'
+                        ? 'success'
+                        : backupStatus?.estado === 'pendiente'
+                          ? 'warning'
+                          : 'neutral'
+                    }
+                  >
+                    {backupStatus?.estado === 'al_dia'
+                      ? 'Al día'
+                      : backupStatus?.estado === 'pendiente'
+                        ? 'Pendiente (> 24 h)'
+                        : 'Sin respaldos'}
+                  </StatusBadge>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-subtle bg-canvas px-4 py-3 text-[13px] tabular-nums">
+                  <div className="space-y-0.5 text-ink-secondary">
+                    <p>
+                      Último respaldo exitoso:{' '}
+                      <strong className="text-ink-primary">
+                        {backupStatus?.ultimo_exitoso_en
+                          ? formatDateTimeVE(backupStatus.ultimo_exitoso_en)
+                          : 'Ninguno registrado'}
+                      </strong>
+                    </p>
+                    {backupStatus?.ultimo_exitoso_en && (
+                      <p className="text-[12px]">
+                        Tamaño: {formatBytes(backupStatus.tamano_bytes)} · BD:{' '}
+                        {backupStatus.bd_incluida ? 'Incluida' : 'No volcada'} · Imágenes:{' '}
+                        {backupStatus.archivos_uploads}
+                      </p>
+                    )}
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    className="min-h-[44px]"
+                    isLoading={runningBackup}
+                    onClick={() => void handleRunBackupNow()}
+                  >
+                    Crear respaldo ahora
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           <BrandAttribution />

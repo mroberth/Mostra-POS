@@ -69,4 +69,47 @@ final class SettingsValidationTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         SettingsService::normalizeAndValidateSetting('comercio.nombre', str_repeat('A', 121), 'texto');
     }
+
+    public function testValidatesStaleRateHoursAndCashRoundingStep(): void
+    {
+        self::assertSame('24', SettingsService::normalizeAndValidateSetting('tasas.alerta_horas_vencimiento', '24', 'numero'));
+        self::assertSame('0', SettingsService::normalizeAndValidateSetting('caja.redondeo_efectivo_ves', '0', 'numero'));
+        self::assertSame('5', SettingsService::normalizeAndValidateSetting('caja.redondeo_efectivo_ves', '5', 'numero'));
+        self::assertSame('10', SettingsService::normalizeAndValidateSetting('caja.redondeo_efectivo_ves', '10', 'numero'));
+
+        $this->expectException(InvalidArgumentException::class);
+        SettingsService::normalizeAndValidateSetting('caja.redondeo_efectivo_ves', '7', 'numero');
+    }
+
+    public function testRejectsInvalidStaleRateThreshold(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        SettingsService::normalizeAndValidateSetting('tasas.alerta_horas_vencimiento', '0', 'numero');
+    }
+
+    public function testValidatesFase6ProfileBrandAndReceiptSettings(): void
+    {
+        self::assertSame('ferreteria', SettingsService::normalizeAndValidateSetting('perfil.rubro', 'Ferreteria', 'texto'));
+        self::assertSame('VES', SettingsService::normalizeAndValidateSetting('perfil.moneda_protagonista', 'ves', 'texto'));
+        self::assertSame('#0A1136', SettingsService::normalizeAndValidateSetting('marca.color_primario', '#0a1136', 'texto'));
+        self::assertSame('#26D3B4', SettingsService::normalizeAndValidateSetting('marca.color_acento', '26d3b4', 'texto'));
+        self::assertSame('https://wa.me/584121234567', SettingsService::normalizeAndValidateSetting('impresion.qr_url', 'https://wa.me/584121234567', 'texto'));
+
+        $order = SettingsService::normalizePaymentMethodOrder(['zelle', 'pago_movil', 'zelle', 'invalido']);
+        self::assertSame('zelle', $order[0]);
+        self::assertSame('pago_movil', $order[1]);
+        self::assertCount(7, $order);
+    }
+
+    public function testRejectsInvalidQrUrlAndBusinessProfile(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        SettingsService::normalizeAndValidateSetting('impresion.qr_url', 'javascript:alert(1)', 'texto');
+    }
+
+    public function testRejectsUnknownBusinessProfile(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        SettingsService::normalizeAndValidateSetting('perfil.rubro', 'panaderia_fantasma', 'texto');
+    }
 }
