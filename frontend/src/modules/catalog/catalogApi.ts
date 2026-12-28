@@ -74,9 +74,16 @@ export const catalogApi = {
     });
   },
 
-  findByCode: (code: string) =>
+  findByCode: (
+    code: string,
+    options?: { signal?: AbortSignal; silentErrorReport?: boolean },
+  ) =>
     apiClient.get<ProductItem>(
       `/api/productos/buscar-codigo/${encodeURIComponent(code.trim())}`,
+      {
+        signal: options?.signal,
+        silentErrorReport: options?.silentErrorReport,
+      },
     ),
 
   createProduct: (payload: ProductWritePayload) =>

@@ -46,6 +46,22 @@ export function PurchasesView({ canManageSuppliers, canManagePurchases }: Purcha
   const [supPhone, setSupPhone] = useState('');
   const [savingSup, setSavingSup] = useState(false);
 
+  const supDocError = (() => {
+    const clean = supDocNumber.trim();
+    if (clean === '') return null;
+    if (/[^0-9]/.test(clean)) return 'Usa solo dígitos, sin guiones ni espacios.';
+    if (clean.length < 5) return 'Ingresa al menos 5 dígitos.';
+    const dup = suppliers.find(
+      (s) => s.tipo_documento === supDocType && s.numero_documento === clean,
+    );
+    if (dup) return `Ya existe "${dup.nombre}" con ese documento.`;
+    return null;
+  })();
+  const supNameError = supName.trim().length > 160 ? 'Máximo 160 caracteres.' : null;
+  const supFormInvalid = Boolean(
+    supDocError || supNameError || supDocNumber.trim().length < 5 || supName.trim() === '',
+  );
+
   // Modal compra
   const [buyOpen, setBuyOpen] = useState(false);
   const [buySupplierId, setBuySupplierId] = useState('');
@@ -57,6 +73,40 @@ export function PurchasesView({ canManageSuppliers, canManagePurchases }: Purcha
   const [buyMayorMarkup, setBuyMayorMarkup] = useState('');
   const [buyLines, setBuyLines] = useState<Array<{ producto_id: string; cantidad: string; costo_unitario_usd: string }>>([]);
   const [savingBuy, setSavingBuy] = useState(false);
+
+  const buyLineErrors = buyLines.map((line) => {
+    const qtyRaw = line.cantidad.trim().replace(',', '.');
+    const costRaw = line.costo_unitario_usd.trim().replace(',', '.');
+    return {
+      cantidad:
+        qtyRaw !== '' && (!/^\d+(\.\d{1,3})?$/.test(qtyRaw) || Number(qtyRaw) <= 0)
+          ? 'Mayor a 0'
+          : null,
+      costo:
+        costRaw !== '' && (!/^\d+(\.\d{1,4})?$/.test(costRaw) || Number(costRaw) <= 0)
+          ? 'Mayor a 0'
+          : null,
+    };
+  });
+  const buyDetalMarkupError =
+    buyDetalMarkup.trim() !== '' &&
+    (!/^\d+(\.\d{1,2})?$/.test(buyDetalMarkup.trim().replace(',', '.')) ||
+      Number(buyDetalMarkup.trim().replace(',', '.')) > 1000)
+      ? 'Usa un porcentaje entre 0 y 1000.'
+      : null;
+  const buyMayorMarkupError =
+    buyMayorMarkup.trim() !== '' &&
+    (!/^\d+(\.\d{1,2})?$/.test(buyMayorMarkup.trim().replace(',', '.')) ||
+      Number(buyMayorMarkup.trim().replace(',', '.')) > 1000)
+      ? 'Usa un porcentaje entre 0 y 1000.'
+      : null;
+  const buyFormInvalid =
+    buyLines.length === 0 ||
+    !buySupplierId ||
+    buyDetalMarkupError !== null ||
+    buyMayorMarkupError !== null ||
+    buyLineErrors.some((e) => e.cantidad !== null || e.costo !== null) ||
+    buyLines.some((l) => !l.cantidad.trim() || !l.costo_unitario_usd.trim());
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -260,6 +310,7 @@ export function PurchasesView({ canManageSuppliers, canManagePurchases }: Purcha
         onSubmit={(e) => void handleSaveSupplier(e)}
         submitLabel="Guardar proveedor"
         isSubmitting={savingSup}
+        submitDisabled={supFormInvalid}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <SelectField
@@ -274,10 +325,23 @@ export function PurchasesView({ canManageSuppliers, canManagePurchases }: Purcha
             ]}
           />
           <div className="sm:col-span-2">
-            <InputField label="Número RIF / CI" value={supDocNumber} onChange={(e) => setSupDocNumber(e.target.value)} placeholder="312345678" />
+            <InputField
+              label="Número RIF / CI"
+              value={supDocNumber}
+              onChange={(e) => setSupDocNumber(e.target.value.replace(/[\s-]+/g, ''))}
+              error={supDocError}
+              hint="Solo dígitos, sin guiones"
+              placeholder="312345678"
+            />
           </div>
         </div>
-        <InputField label="Razón social" value={supName} onChange={(e) => setSupName(e.target.value)} placeholder="Distribuidora Lara C.A." />
+        <InputField
+          label="Razón social"
+          value={supName}
+          onChange={(e) => setSupName(e.target.value)}
+          error={supNameError}
+          placeholder="Distribuidora Lara C.A."
+        />
         <InputField label="Teléfono" value={supPhone} onChange={(e) => setSupPhone(e.target.value)} placeholder="+58 412-0000000" />
       </FormModal>
 
@@ -290,7 +354,7 @@ export function PurchasesView({ canManageSuppliers, canManagePurchases }: Purcha
         onSubmit={(e) => void handleSavePurchase(e)}
         submitLabel="Guardar compra"
         isSubmitting={savingBuy}
-        submitDisabled={buyLines.length === 0 || !buySupplierId}
+        submitDisabled={buyFormInvalid}
       >
         <SelectField
           label="Proveedor"
@@ -342,6 +406,7 @@ export function PurchasesView({ canManageSuppliers, canManagePurchases }: Purcha
                   inputMode="decimal"
                   tabular
                   value={line.cantidad}
+                  error={buyLineErrors[idx]?.cantidad ?? null}
                   onChange={(e) =>
                     setBuyLines((prev) =>
                       prev.map((row, i) => (i === idx ? { ...row, cantidad: e.target.value } : row)),
@@ -355,6 +420,7 @@ export function PurchasesView({ canManageSuppliers, canManagePurchases }: Purcha
                   inputMode="decimal"
                   tabular
                   value={line.costo_unitario_usd}
+                  error={buyLineErrors[idx]?.costo ?? null}
                   onChange={(e) =>
                     setBuyLines((prev) =>
                       prev.map((row, i) => (i === idx ? { ...row, costo_unitario_usd: e.target.value } : row)),
@@ -382,8 +448,24 @@ export function PurchasesView({ canManageSuppliers, canManagePurchases }: Purcha
             <span>Actualizar costo USD de cada producto</span>
           </label>
           <div className="grid grid-cols-2 gap-3">
-            <InputField label="Recargo Detal % (opc.)" inputMode="decimal" tabular value={buyDetalMarkup} onChange={(e) => setBuyDetalMarkup(e.target.value)} placeholder="Ej. 30" />
-            <InputField label="Recargo Mayor % (opc.)" inputMode="decimal" tabular value={buyMayorMarkup} onChange={(e) => setBuyMayorMarkup(e.target.value)} placeholder="Ej. 15" />
+            <InputField
+              label="Recargo Detal % (opc.)"
+              inputMode="decimal"
+              tabular
+              value={buyDetalMarkup}
+              error={buyDetalMarkupError}
+              onChange={(e) => setBuyDetalMarkup(e.target.value)}
+              placeholder="Ej. 30"
+            />
+            <InputField
+              label="Recargo Mayor % (opc.)"
+              inputMode="decimal"
+              tabular
+              value={buyMayorMarkup}
+              error={buyMayorMarkupError}
+              onChange={(e) => setBuyMayorMarkup(e.target.value)}
+              placeholder="Ej. 15"
+            />
           </div>
         </div>
       </FormModal>

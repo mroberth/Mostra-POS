@@ -17,6 +17,7 @@ function registerSalesRoutes(Router $router): void
     $canVoid = PermissionMiddleware::require('ventas.anular');
 
     $router->post('/api/ventas', 'PosCore\\Modules\\Sales\\createSaleController', [$auth, $canSell]);
+    $router->get('/api/ventas/verificar-referencia', 'PosCore\\Modules\\Sales\\checkPaymentReferenceController', [$auth, $canSell]);
     $router->get('/api/ventas', 'PosCore\\Modules\\Sales\\listSalesController', [$auth]);
     $router->get('/api/ventas/{id}', 'PosCore\\Modules\\Sales\\getSaleController', [$auth]);
     $router->post('/api/ventas/{id}/anular', 'PosCore\\Modules\\Sales\\voidSaleController', [$auth, $canVoid]);

@@ -82,3 +82,41 @@ function deleteHeldTicketController(Request $request): void
     makeSaleService()->deleteHeldTicket($id);
     Response::json(['deleted' => true, 'id' => $id]);
 }
+
+function checkPaymentReferenceController(Request $request): void
+{
+    $method = strtolower(trim((string) ($request->query('metodo_pago', '') ?? '')));
+    $reference = trim((string) ($request->query('referencia', '') ?? ''));
+    $amount = trim((string) ($request->query('monto', '') ?? ''));
+
+    $checkedMethods = ['pago_movil', 'zelle', 'debito', 'credito', 'biopago'];
+    if (
+        $reference === ''
+        || !in_array($method, $checkedMethods, true)
+        || $amount === ''
+        || preg_match('/^\d+(\.\d{1,2})?$/', $amount) !== 1
+    ) {
+        Response::json(['duplicada' => false]);
+        return;
+    }
+
+    $normalizedAmount = \PosCore\Core\Money\Decimal::roundHalfUp($amount, 2);
+    $todayStart = date('Y-m-d 00:00:00');
+    $tomorrowStart = date('Y-m-d 00:00:00', strtotime('+1 day'));
+
+    $repo = new SaleRepository(Connection::get());
+    $duplicate = $repo->existsDuplicatePaymentReference(
+        $method,
+        $reference,
+        $normalizedAmount,
+        $todayStart,
+        $tomorrowStart,
+    );
+
+    Response::json([
+        'duplicada' => $duplicate,
+        'metodo_pago' => $method,
+        'referencia' => $reference,
+        'monto' => $normalizedAmount,
+    ]);
+}

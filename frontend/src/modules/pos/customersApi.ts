@@ -16,9 +16,16 @@ export const customersApi = {
     return apiClient.get<CustomerListResponse>(`/api/clientes${qs ? `?${qs}` : ''}`);
   },
 
-  findByDocument: (tipo_documento: DocumentType, numero_documento: string) => {
+  findByDocument: (
+    tipo_documento: DocumentType,
+    numero_documento: string,
+    options?: { signal?: AbortSignal; silentErrorReport?: boolean },
+  ) => {
     const query = new URLSearchParams({ tipo_documento, numero_documento });
-    return apiClient.get<CustomerItem>(`/api/clientes/buscar-documento?${query.toString()}`);
+    return apiClient.get<CustomerItem>(`/api/clientes/buscar-documento?${query.toString()}`, {
+      signal: options?.signal,
+      silentErrorReport: options?.silentErrorReport,
+    });
   },
 
   create: (payload: CustomerWritePayload) =>

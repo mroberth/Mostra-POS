@@ -14,6 +14,7 @@ import {
   StatusBadge,
   useToast,
 } from '../../shared/components';
+import { useDebouncedCheck } from '../../shared/hooks';
 import { customersApi } from './customersApi';
 import type { CustomerItem, DocumentType } from './customerTypes';
 
@@ -53,6 +54,102 @@ export function CustomersView({ canManage }: CustomersViewProps) {
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const markTouched = (field: string) => {
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  };
+
+  const docFormatError = (() => {
+    const clean = docNumber.trim();
+    if (clean === '') return submitAttempted || touched.docNumber ? 'Ingresa el número de cédula o RIF.' : null;
+    if (clean.length > 20) return 'Máximo 20 caracteres.';
+    if (docType !== 'P' && /[^0-9]/.test(clean)) return 'Usa solo números, sin guiones ni letras.';
+    if (docType === 'P' && !/^[A-Za-z0-9]+$/.test(clean)) return 'Usa solo letras y números.';
+    if ((submitAttempted || touched.docNumber) && clean.length < 5) {
+      return 'Ingresa al menos 5 caracteres.';
+    }
+    return null;
+  })();
+
+  const isEditingSameDoc =
+    editing !== null &&
+    editing.tipo_documento === docType &&
+    editing.numero_documento.toUpperCase() === docNumber.trim().toUpperCase();
+
+  const docAvailability = useDebouncedCheck({
+    value: `${docType}:${docNumber.trim()}`,
+    enabled:
+      modalOpen &&
+      !docFormatError &&
+      docNumber.trim().length >= 5 &&
+      !isEditingSameDoc,
+    minLength: 7,
+    delayMs: 380,
+    check: async (_val, signal) => {
+      try {
+        const res = await customersApi.findByDocument(docType, docNumber.trim(), {
+          signal,
+          silentErrorReport: true,
+        });
+        if (editing && res.data.id === editing.id) return null;
+        return `Ya existe el cliente "${res.data.nombre}" con ese documento.`;
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 404) {
+          return null;
+        }
+        throw err;
+      }
+    },
+  });
+
+  const nameError = (() => {
+    const clean = name.trim();
+    if (clean === '') return submitAttempted || touched.name ? 'Ingresa el nombre o razón social.' : null;
+    if (clean.length > 160) return 'Máximo 160 caracteres.';
+    return null;
+  })();
+
+  const emailError = (() => {
+    const clean = email.trim();
+    if (clean === '') return null;
+    if (
+      (submitAttempted || touched.email || clean.includes('@')) &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)
+    ) {
+      return 'Ingresa un correo electrónico válido.';
+    }
+    return null;
+  })();
+
+  const creditLimitError = (() => {
+    const clean = creditLimitUsd.trim().replace(',', '.');
+    if (clean === '') return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(clean)) {
+      return 'Usa un monto válido con hasta 2 decimales (ej. 50.00).';
+    }
+    return null;
+  })();
+
+  const creditDaysError = (() => {
+    const clean = creditDays.trim();
+    if (clean === '') return null;
+    if (!/^\d+$/.test(clean) || Number(clean) > 365) {
+      return 'Ingresa un entero entre 0 y 365 días.';
+    }
+    return null;
+  })();
+
+  const docError = docFormatError ?? docAvailability.error;
+  const hasBlockingFieldError = Boolean(
+    docError ||
+      nameError ||
+      emailError ||
+      creditLimitError ||
+      creditDaysError ||
+      docAvailability.isChecking,
+  );
 
   useEffect(() => {
     const id = window.setTimeout(() => setDebouncedSearch(search), 220);
@@ -98,6 +195,8 @@ export function CustomersView({ canManage }: CustomersViewProps) {
     setCreditDays('0');
     setActive(true);
     setFormError(null);
+    setTouched({});
+    setSubmitAttempted(false);
     setModalOpen(true);
   };
 
@@ -113,11 +212,17 @@ export function CustomersView({ canManage }: CustomersViewProps) {
     setCreditDays(String(customer.dias_credito ?? 0));
     setActive(customer.activo);
     setFormError(null);
+    setTouched({});
+    setSubmitAttempted(false);
     setModalOpen(true);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setSubmitAttempted(true);
+    if (hasBlockingFieldError || docNumber.trim().length < 5 || name.trim() === '') {
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -313,6 +418,7 @@ export function CustomersView({ canManage }: CustomersViewProps) {
         onSubmit={handleSubmit}
         submitLabel={editing ? 'Guardar cambios' : 'Guardar cliente'}
         isSubmitting={saving}
+        submitDisabled={Boolean(docError || nameError || emailError || creditLimitError || creditDaysError)}
         errorMessage={formError}
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -325,9 +431,17 @@ export function CustomersView({ canManage }: CustomersViewProps) {
           <div className="sm:col-span-2">
             <InputField
               label="Número de cédula o RIF"
-              hint="Sin guiones ni espacios"
+              hint={
+                docAvailability.isChecking
+                  ? 'Verificando disponibilidad...'
+                  : docAvailability.status === 'valid'
+                    ? 'Documento disponible'
+                    : 'Sin guiones ni espacios'
+              }
+              error={docError}
               value={docNumber}
               onChange={(e) => setDocNumber(e.target.value.replace(/[\s-]+/g, ''))}
+              onBlur={() => markTouched('docNumber')}
               placeholder="Ej. 18456123"
               required
               autoFocus
@@ -339,6 +453,8 @@ export function CustomersView({ canManage }: CustomersViewProps) {
           label="Nombre completo o razón social"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          onBlur={() => markTouched('name')}
+          error={nameError}
           placeholder="Ej. María Fernanda Pérez"
           required
         />
@@ -356,6 +472,8 @@ export function CustomersView({ canManage }: CustomersViewProps) {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            onBlur={() => markTouched('email')}
+            error={emailError}
             placeholder="cliente@correo.com"
           />
         </div>
@@ -375,6 +493,7 @@ export function CustomersView({ canManage }: CustomersViewProps) {
             hint="0,00 = sin límite configurado"
             value={creditLimitUsd}
             onChange={(e) => setCreditLimitUsd(e.target.value)}
+            error={creditLimitError}
           />
           <InputField
             label="Días de crédito"
@@ -383,6 +502,7 @@ export function CustomersView({ canManage }: CustomersViewProps) {
             hint="Ej. 15 o 30 días"
             value={creditDays}
             onChange={(e) => setCreditDays(e.target.value.replace(/\D/g, ''))}
+            error={creditDaysError}
           />
         </div>
 

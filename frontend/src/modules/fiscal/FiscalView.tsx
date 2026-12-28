@@ -126,6 +126,46 @@ export function FiscalView({ canEmit, canConfigure }: FiscalViewProps) {
   const [sTo, setSTo] = useState('');
   const [savingSeries, setSavingSeries] = useState(false);
 
+  const noteBaseError = (() => {
+    const raw = noteBaseUsd.trim().replace(',', '.');
+    if (raw === '') return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+      return 'Ingresa una base mayor a 0 (máx. 2 decimales).';
+    }
+    return null;
+  })();
+
+  const contTotalError = (() => {
+    const raw = contTotalUsd.trim().replace(',', '.');
+    if (raw === '') return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+      return 'Ingresa un monto mayor a 0 (máx. 2 decimales).';
+    }
+    return null;
+  })();
+
+  const seriesCodeError = (() => {
+    const clean = sCode.trim().toUpperCase();
+    if (clean === '') return null;
+    if (!/^[A-Z0-9-]{1,20}$/.test(clean)) {
+      return 'Usa solo letras mayúsculas, números o guion.';
+    }
+    return null;
+  })();
+
+  const seriesRangeError = (() => {
+    if (!sIsCont || sFrom.trim() === '' || sTo.trim() === '') return null;
+    const fromDigits = sFrom.replace(/\D/g, '');
+    const toDigits = sTo.replace(/\D/g, '');
+    if (fromDigits === '' || toDigits === '') {
+      return 'Los rangos de control deben incluir dígitos.';
+    }
+    if (BigInt(fromDigits) > BigInt(toDigits)) {
+      return 'El control inicial no puede ser mayor al final.';
+    }
+    return null;
+  })();
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -759,6 +799,9 @@ export function FiscalView({ canEmit, canConfigure }: FiscalViewProps) {
         onSubmit={(e) => void handleEmitNote(e)}
         submitLabel="Emitir nota fiscal"
         isSubmitting={savingNote}
+        submitDisabled={Boolean(
+          noteBaseError || !noteOriginId || !noteBaseUsd.trim() || !noteReason.trim(),
+        )}
       >
         <SelectField
           label="Factura fiscal de origen"
@@ -770,7 +813,15 @@ export function FiscalView({ canEmit, canConfigure }: FiscalViewProps) {
           }))}
         />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <InputField label="Base imponible USD" inputMode="decimal" tabular value={noteBaseUsd} onChange={(e) => setNoteBaseUsd(e.target.value)} placeholder="10.00" />
+          <InputField
+            label="Base imponible USD"
+            inputMode="decimal"
+            tabular
+            value={noteBaseUsd}
+            error={noteBaseError}
+            onChange={(e) => setNoteBaseUsd(e.target.value)}
+            placeholder="10.00"
+          />
           <SelectField
             label="Alícuota IVA"
             value={noteIvaRate}
@@ -830,6 +881,9 @@ export function FiscalView({ canEmit, canConfigure }: FiscalViewProps) {
         onSubmit={(e) => void handleRegisterContingency(e)}
         submitLabel="Encolar documento"
         isSubmitting={savingCont}
+        submitDisabled={Boolean(
+          contTotalError || !contControl.trim() || !contTotalUsd.trim(),
+        )}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <SelectField
@@ -850,7 +904,14 @@ export function FiscalView({ canEmit, canConfigure }: FiscalViewProps) {
           <InputField label="Nombre cliente" value={contClientName} onChange={(e) => setContClientName(e.target.value)} />
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <InputField label="Total USD (ref.)" inputMode="decimal" tabular value={contTotalUsd} onChange={(e) => setContTotalUsd(e.target.value)} />
+          <InputField
+            label="Total USD (ref.)"
+            inputMode="decimal"
+            tabular
+            value={contTotalUsd}
+            error={contTotalError}
+            onChange={(e) => setContTotalUsd(e.target.value)}
+          />
           <SelectField
             label="Alícuota IVA"
             value={contIvaRate}
@@ -874,6 +935,13 @@ export function FiscalView({ canEmit, canConfigure }: FiscalViewProps) {
         onSubmit={(e) => void handleCreateSeries(e)}
         submitLabel="Crear serie"
         isSubmitting={savingSeries}
+        submitDisabled={Boolean(
+          seriesCodeError ||
+            seriesRangeError ||
+            !sCode.trim() ||
+            !sPrefix.trim() ||
+            (sIsCont && (!sFrom.trim() || !sTo.trim())),
+        )}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <SelectField
@@ -887,8 +955,19 @@ export function FiscalView({ canEmit, canConfigure }: FiscalViewProps) {
               { value: 'guia_despacho', label: 'Guía despacho' },
             ]}
           />
-          <InputField label="Código serie" value={sCode} onChange={(e) => setSCode(e.target.value)} placeholder="B" />
-          <InputField label="Prefijo" value={sPrefix} onChange={(e) => setSPrefix(e.target.value)} placeholder="FACB-" />
+          <InputField
+            label="Código serie"
+            value={sCode}
+            error={seriesCodeError}
+            onChange={(e) => setSCode(e.target.value.toUpperCase())}
+            placeholder="B"
+          />
+          <InputField
+            label="Prefijo"
+            value={sPrefix}
+            onChange={(e) => setSPrefix(e.target.value.toUpperCase())}
+            placeholder="FACB-"
+          />
         </div>
         <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-[13px]">
           <input type="checkbox" checked={sIsCont} onChange={(e) => setSIsCont(e.target.checked)} className="h-4 w-4" />
@@ -896,8 +975,20 @@ export function FiscalView({ canEmit, canConfigure }: FiscalViewProps) {
         </label>
         {sIsCont && (
           <div className="grid grid-cols-2 gap-3">
-            <InputField label="Control desde" value={sFrom} onChange={(e) => setSFrom(e.target.value)} placeholder="00-00000001" />
-            <InputField label="Control hasta" value={sTo} onChange={(e) => setSTo(e.target.value)} placeholder="00-00000500" />
+            <InputField
+              label="Control desde"
+              value={sFrom}
+              error={seriesRangeError}
+              onChange={(e) => setSFrom(e.target.value)}
+              placeholder="00-00000001"
+            />
+            <InputField
+              label="Control hasta"
+              value={sTo}
+              error={seriesRangeError}
+              onChange={(e) => setSTo(e.target.value)}
+              placeholder="00-00000500"
+            />
           </div>
         )}
       </FormModal>

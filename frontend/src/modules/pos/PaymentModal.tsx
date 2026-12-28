@@ -12,6 +12,7 @@ import { VENEZUELAN_BANKS } from '../../shared/utils/banksVe';
 import { formatRateBCV, formatUSD, formatVES } from '../../shared/utils/money';
 import { calculatePaymentTotals } from './posMath';
 import { buildChangeSuggestions, type CashRoundingStep } from './changeSuggester';
+import { salesApi } from './salesApi';
 import {
   PAYMENT_METHODS_META,
   type PaymentEntry,
@@ -61,6 +62,8 @@ export function PaymentModal({
 }: PaymentModalProps) {
   const [payments, setPayments] = useState<PaymentEntry[]>([]);
   const [changes, setChanges] = useState<PaymentEntry[]>([]);
+  const [remoteRefErrors, setRemoteRefErrors] = useState<Record<string, string>>({});
+  const [checkingRefIds, setCheckingRefIds] = useState<Record<string, boolean>>({});
 
   const orderedQuickMethods = useMemo<PaymentMethod[]>(() => {
     const base: PaymentMethod[] = paymentMethodOrder && paymentMethodOrder.length > 0
@@ -83,7 +86,126 @@ export function PaymentModal({
       },
     ]);
     setChanges([]);
+    setRemoteRefErrors({});
+    setCheckingRefIds({});
   }, [isOpen, totalBeforeIgtfVes]);
+
+  // Validacion local inmediata de montos y referencias duplicadas entre filas
+  const amountErrors = useMemo(() => {
+    const errs: Record<string, string> = {};
+    for (const row of payments) {
+      const raw = row.monto.trim().replace(',', '.');
+      if (raw !== '' && !/^\d+(\.\d{1,2})?$/.test(raw)) {
+        errs[row.id] = 'Usa un monto válido (máx. 2 decimales).';
+      }
+    }
+    return errs;
+  }, [payments]);
+
+  const localDuplicateRefErrors = useMemo(() => {
+    const errs: Record<string, string> = {};
+    const seen = new Map<string, string>();
+    const checkedMethods = new Set<PaymentMethod>([
+      'pago_movil',
+      'zelle',
+      'debito',
+      'credito',
+      'biopago',
+    ]);
+    for (const row of payments) {
+      const ref = row.referencia.trim();
+      const amount = row.monto.trim().replace(',', '.');
+      if (!ref || !checkedMethods.has(row.metodo_pago) || !/^\d+(\.\d{1,2})?$/.test(amount)) {
+        continue;
+      }
+      const key = `${row.metodo_pago}|${ref.toLowerCase()}|${decRound(amount, 2)}`;
+      if (seen.has(key)) {
+        errs[row.id] = 'Esta referencia ya está repetida en otro pago de esta venta.';
+      } else {
+        seen.set(key, row.id);
+      }
+    }
+    return errs;
+  }, [payments]);
+
+  // Validacion remota con debounce (400 ms) + AbortController contra BD
+  useEffect(() => {
+    if (!isOpen) return;
+    const checkedMethods = new Set<PaymentMethod>([
+      'pago_movil',
+      'zelle',
+      'debito',
+      'credito',
+      'biopago',
+    ]);
+    const candidates = payments.filter((row) => {
+      const ref = row.referencia.trim();
+      const amount = row.monto.trim().replace(',', '.');
+      return (
+        checkedMethods.has(row.metodo_pago) &&
+        ref.length >= 4 &&
+        /^\d+(\.\d{1,2})?$/.test(amount) &&
+        decIsPositive(amount, 2) &&
+        !localDuplicateRefErrors[row.id]
+      );
+    });
+
+    if (candidates.length === 0) {
+      setRemoteRefErrors({});
+      setCheckingRefIds({});
+      return;
+    }
+
+    const controller = new AbortController();
+    const timerId = window.setTimeout(() => {
+      const nextChecking: Record<string, boolean> = {};
+      for (const row of candidates) nextChecking[row.id] = true;
+      setCheckingRefIds(nextChecking);
+
+      void Promise.all(
+        candidates.map(async (row) => {
+          try {
+            const res = await salesApi.checkPaymentReference(
+              {
+                metodo_pago: row.metodo_pago,
+                referencia: row.referencia.trim(),
+                monto: decRound(row.monto.trim().replace(',', '.'), 2),
+              },
+              controller.signal,
+            );
+            return {
+              id: row.id,
+              error: res.data.duplicada
+                ? `Referencia "${row.referencia.trim()}" ya registrada hoy por este monto.`
+                : null,
+            };
+          } catch {
+            return { id: row.id, error: null };
+          }
+        }),
+      ).then((results) => {
+        if (controller.signal.aborted) return;
+        const nextErrors: Record<string, string> = {};
+        for (const r of results) {
+          if (r.error) nextErrors[r.id] = r.error;
+        }
+        setRemoteRefErrors(nextErrors);
+        setCheckingRefIds({});
+      });
+    }, 400);
+
+    return () => {
+      window.clearTimeout(timerId);
+      controller.abort();
+    };
+  }, [isOpen, payments, localDuplicateRefErrors]);
+
+  const activeRefErrors = useMemo(
+    () => ({ ...remoteRefErrors, ...localDuplicateRefErrors }),
+    [remoteRefErrors, localDuplicateRefErrors],
+  );
+  const hasValidationErrors =
+    Object.keys(amountErrors).length > 0 || Object.keys(activeRefErrors).length > 0;
 
   const summary = useMemo(
     () =>
@@ -226,7 +348,7 @@ export function PaymentModal({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!summary.isCovered) return;
+    if (!summary.isCovered || hasValidationErrors) return;
     const validPayments = payments.filter((p) => decIsPositive(p.monto || '0', 2));
     const validChanges = changes.filter((c) => decIsPositive(c.monto || '0', 2));
     onConfirm(validPayments, validChanges);
@@ -377,20 +499,26 @@ export function PaymentModal({
                         type="text"
                         inputMode="decimal"
                         aria-label={`Monto de pago ${idx + 1}`}
+                        aria-invalid={amountErrors[row.id] ? true : undefined}
                         value={row.monto}
                         onChange={(e) => updatePayment(row.id, { monto: e.target.value })}
                         placeholder="0.00"
-                        className="min-h-[44px] w-full rounded-md border border-line-strong bg-surface pl-8 pr-2.5 text-right text-[14px] font-semibold text-ink-primary tabular-nums"
+                        className={`min-h-[44px] w-full rounded-md border bg-surface pl-8 pr-2.5 text-right text-[14px] font-semibold text-ink-primary tabular-nums ${
+                          amountErrors[row.id] ? 'border-line-error' : 'border-line-strong'
+                        }`}
                       />
                     </div>
 
                     <input
                       type="text"
                       aria-label={`Referencia de pago ${idx + 1}`}
+                      aria-invalid={activeRefErrors[row.id] ? true : undefined}
                       value={row.referencia}
                       onChange={(e) => updatePayment(row.id, { referencia: e.target.value })}
                       placeholder={meta.requiresRef ? 'Referencia / lote' : 'Ref. opcional'}
-                      className="min-h-[44px] rounded-md border border-line-strong bg-surface px-2.5 text-[13px] text-ink-primary sm:col-span-4"
+                      className={`min-h-[44px] rounded-md border bg-surface px-2.5 text-[13px] text-ink-primary sm:col-span-4 ${
+                        activeRefErrors[row.id] ? 'border-line-error' : 'border-line-strong'
+                      }`}
                     />
 
                     <div className="flex justify-end sm:col-span-1">
@@ -404,6 +532,25 @@ export function PaymentModal({
                         <TrashIcon size={16} />
                       </button>
                     </div>
+
+                    {(amountErrors[row.id] || activeRefErrors[row.id] || checkingRefIds[row.id]) && (
+                      <div className="sm:col-span-12">
+                        {amountErrors[row.id] && (
+                          <p role="alert" className="text-[12px] font-medium text-status-danger">
+                            {amountErrors[row.id]}
+                          </p>
+                        )}
+                        {activeRefErrors[row.id] ? (
+                          <p role="alert" className="text-[12px] font-medium text-status-danger">
+                            {activeRefErrors[row.id]}
+                          </p>
+                        ) : checkingRefIds[row.id] ? (
+                          <p className="text-[11px] font-medium text-ink-muted">
+                            Verificando referencia...
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
 
                     {(row.metodo_pago === 'pago_movil' || row.metodo_pago === 'zelle') && (
                       <div className="grid grid-cols-1 gap-2 border-t border-line-subtle pt-2 sm:col-span-12 sm:grid-cols-2">
@@ -624,7 +771,7 @@ export function PaymentModal({
               size="md"
               className="min-h-[44px]"
               isLoading={isSubmitting}
-              disabled={!summary.isCovered}
+              disabled={!summary.isCovered || hasValidationErrors}
             >
               Confirmar venta ({formatUSD(summary.totalUsd)})
             </Button>

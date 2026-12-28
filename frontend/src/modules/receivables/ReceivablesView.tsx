@@ -80,6 +80,43 @@ export function ReceivablesView({ canManageCxc, canManageRetentions }: Receivabl
   const [retDate, setRetDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [savingRet, setSavingRet] = useState(false);
 
+  const cxcAmountError = (() => {
+    const raw = cxcAmountUsd.trim().replace(',', '.');
+    if (raw === '') return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+      return 'Ingresa un monto mayor a 0 (máx. 2 decimales).';
+    }
+    return null;
+  })();
+
+  const payAmountError = (() => {
+    const raw = payAmount.trim().replace(',', '.');
+    if (raw === '') return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+      return 'Ingresa un monto mayor a 0 (máx. 2 decimales).';
+    }
+    return null;
+  })();
+
+  const retPercentError = (() => {
+    const raw = retPercent.trim().replace(',', '.');
+    if (raw === '') return null;
+    const n = Number(raw);
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || n <= 0 || n > 100) {
+      return 'Usa un porcentaje entre 0,01 y 100.';
+    }
+    return null;
+  })();
+
+  const retBaseError = (() => {
+    const raw = retBaseUsd.trim().replace(',', '.');
+    if (raw === '') return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+      return 'Ingresa una base mayor a 0 (máx. 2 decimales).';
+    }
+    return null;
+  })();
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -377,6 +414,7 @@ export function ReceivablesView({ canManageCxc, canManageRetentions }: Receivabl
         onSubmit={(e) => void handleCreateCxc(e)}
         submitLabel="Crear cuenta"
         isSubmitting={savingCxc}
+        submitDisabled={Boolean(cxcAmountError || !cxcCustomerId || !cxcAmountUsd.trim())}
       >
         <SelectField
           label="Cliente"
@@ -385,7 +423,15 @@ export function ReceivablesView({ canManageCxc, canManageRetentions }: Receivabl
           options={customers.map((c) => ({ value: String(c.id), label: `${c.nombre} (${c.documento_completo})` }))}
         />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <InputField label="Monto USD" inputMode="decimal" tabular value={cxcAmountUsd} onChange={(e) => setCxcAmountUsd(e.target.value)} placeholder="50.00" />
+          <InputField
+            label="Monto USD"
+            inputMode="decimal"
+            tabular
+            value={cxcAmountUsd}
+            error={cxcAmountError}
+            onChange={(e) => setCxcAmountUsd(e.target.value)}
+            placeholder="50.00"
+          />
           <InputField label="Vencimiento" type="date" value={cxcDueDate} onChange={(e) => setCxcDueDate(e.target.value)} />
         </div>
         <InputField label="Concepto / nota" value={cxcConcept} onChange={(e) => setCxcConcept(e.target.value)} placeholder="Ej. Mercancía a crédito" />
@@ -400,6 +446,7 @@ export function ReceivablesView({ canManageCxc, canManageRetentions }: Receivabl
         onSubmit={(e) => void handleRegisterPayment(e)}
         submitLabel="Registrar abono"
         isSubmitting={savingPay}
+        submitDisabled={Boolean(payAmountError || !payAmount.trim())}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <SelectField
@@ -424,7 +471,14 @@ export function ReceivablesView({ canManageCxc, canManageRetentions }: Receivabl
             ]}
           />
         </div>
-        <InputField label={`Monto (${payCurrency})`} inputMode="decimal" tabular value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
+        <InputField
+          label={`Monto (${payCurrency})`}
+          inputMode="decimal"
+          tabular
+          value={payAmount}
+          error={payAmountError}
+          onChange={(e) => setPayAmount(e.target.value)}
+        />
         <InputField label="Referencia (opcional)" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
       </FormModal>
 
@@ -508,6 +562,13 @@ export function ReceivablesView({ canManageCxc, canManageRetentions }: Receivabl
         onSubmit={(e) => void handleCreateRetention(e)}
         submitLabel="Guardar retención"
         isSubmitting={savingRet}
+        submitDisabled={Boolean(
+          retPercentError ||
+            retBaseError ||
+            !retCustomerId ||
+            !retVoucher.trim() ||
+            !retBaseUsd.trim(),
+        )}
       >
         <SelectField
           label="Cliente (agente de retención)"
@@ -529,12 +590,27 @@ export function ReceivablesView({ canManageCxc, canManageRetentions }: Receivabl
               { value: 'islr', label: 'ISLR' },
             ]}
           />
-          <InputField label="Porcentaje (%)" inputMode="decimal" tabular value={retPercent} onChange={(e) => setRetPercent(e.target.value)} />
+          <InputField
+            label="Porcentaje (%)"
+            inputMode="decimal"
+            tabular
+            value={retPercent}
+            error={retPercentError}
+            onChange={(e) => setRetPercent(e.target.value)}
+          />
           <InputField label="Fecha" type="date" value={retDate} onChange={(e) => setRetDate(e.target.value)} />
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <InputField label="Nro. comprobante" value={retVoucher} onChange={(e) => setRetVoucher(e.target.value)} placeholder="20261200000001" />
-          <InputField label="Base USD (IVA o subtotal)" inputMode="decimal" tabular value={retBaseUsd} onChange={(e) => setRetBaseUsd(e.target.value)} placeholder="16.00" />
+          <InputField
+            label="Base USD (IVA o subtotal)"
+            inputMode="decimal"
+            tabular
+            value={retBaseUsd}
+            error={retBaseError}
+            onChange={(e) => setRetBaseUsd(e.target.value)}
+            placeholder="16.00"
+          />
         </div>
         <InputField label="Factura afectada (opcional)" value={retInvoiceRef} onChange={(e) => setRetInvoiceRef(e.target.value)} />
       </FormModal>

@@ -69,4 +69,19 @@ export const salesApi = {
 
   deleteHeldTicket: (id: number) =>
     apiClient.delete<{ deleted: boolean; id: number }>(`/api/tickets-en-espera/${id}`),
+
+  checkPaymentReference: (
+    params: { metodo_pago: PaymentMethod; referencia: string; monto: string },
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams({
+      metodo_pago: params.metodo_pago,
+      referencia: params.referencia.trim(),
+      monto: params.monto.trim(),
+    });
+    return apiClient.get<{ duplicada: boolean }>(
+      `/api/ventas/verificar-referencia?${query.toString()}`,
+      { signal, silentErrorReport: true },
+    );
+  },
 };

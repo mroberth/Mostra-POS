@@ -30,6 +30,7 @@ import {
   useBarcodeScanner,
   type ScannerConnectionState,
 } from '../../shared/scanning/useBarcodeScanner';
+import { useDebouncedCheck } from '../../shared/hooks';
 import {
   decCompare,
   decDiv,
@@ -256,7 +257,7 @@ export function CatalogView({
         setProductForm((prev) => ({ ...prev, codigo_barras: clean }));
         setProductFieldErrors((prev) => ({ ...prev, codigo_barras: '' }));
         try {
-          const res = await catalogApi.findByCode(clean);
+          const res = await catalogApi.findByCode(clean, { silentErrorReport: true });
           if (res.data.id !== editingProduct?.id) {
             showToast(
               `Advertencia: este código ya pertenece a "${res.data.nombre}".`,
@@ -483,6 +484,107 @@ export function CatalogView({
 
     return { retailVes, markupPct: null, grossMarginPct: null };
   }, [productForm.precio_detal_usd, productForm.costo_usd, activeBcvRate, isAdmin]);
+
+  // Validacion remota en tiempo real (debounce + AbortController) para SKU y codigo de barras
+  const skuAvailability = useDebouncedCheck({
+    value: productForm.sku.trim().toUpperCase(),
+    enabled:
+      productModalOpen &&
+      productForm.sku.trim().length >= 2 &&
+      !/[\s/?#%]/.test(productForm.sku.trim()),
+    minLength: 2,
+    delayMs: 380,
+    ignoreValue: editingProduct?.sku ?? null,
+    check: async (skuVal, signal) => {
+      try {
+        const res = await catalogApi.findByCode(skuVal, { signal, silentErrorReport: true });
+        if (editingProduct && res.data.id === editingProduct.id) return null;
+        return `El SKU ya está usado por "${res.data.nombre}".`;
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 404) {
+          return null;
+        }
+        throw err;
+      }
+    },
+  });
+
+  const barcodeAvailability = useDebouncedCheck({
+    value: productForm.codigo_barras.trim(),
+    enabled: productModalOpen && productForm.codigo_barras.trim().length >= 4,
+    minLength: 4,
+    delayMs: 380,
+    ignoreValue: editingProduct?.codigo_barras ?? null,
+    check: async (barcodeVal, signal) => {
+      try {
+        const res = await catalogApi.findByCode(barcodeVal, { signal, silentErrorReport: true });
+        if (editingProduct && res.data.id === editingProduct.id) return null;
+        return `Código de barras ya asignado a "${res.data.nombre}".`;
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 404) {
+          return null;
+        }
+        throw err;
+      }
+    },
+  });
+
+  // Validacion local inmediata al escribir (errores de formato y rango)
+  const liveProductFieldErrors = useMemo(() => {
+    const errs: Record<string, string> = {};
+    const sku = productForm.sku.trim().toUpperCase();
+    if (sku && /[\s/?#%]/.test(sku)) {
+      errs.sku = 'Sin espacios ni símbolos / ? # %.';
+    }
+
+    if (isAdmin && productForm.costo_usd.trim() !== '') {
+      const c = validateStrictDecimal(productForm.costo_usd, 4, MAX_DECIMAL_14_4, { allowBlank: true });
+      if (!c.ok) errs.costo_usd = c.error;
+    }
+
+    const retailCheck = validateStrictDecimal(productForm.precio_detal_usd, 4, MAX_DECIMAL_14_4, {
+      allowBlank: true,
+    });
+    if (productForm.precio_detal_usd.trim() !== '' && !retailCheck.ok) {
+      errs.precio_detal_usd = retailCheck.error;
+    }
+
+    if (productForm.precio_mayor_usd.trim() !== '') {
+      const w = validateStrictDecimal(productForm.precio_mayor_usd, 4, MAX_DECIMAL_14_4, {
+        mustBePositive: true,
+      });
+      if (!w.ok) {
+        errs.precio_mayor_usd = w.error;
+      } else if (retailCheck.ok && decIsPositive(retailCheck.value, 4) && decCompare(w.value, retailCheck.value, 4) >= 0) {
+        errs.precio_mayor_usd = 'El precio al mayor debe ser menor al precio detal.';
+      }
+    }
+
+    if (productForm.cantidad_minima_mayor.trim() !== '') {
+      const q = validateStrictDecimal(productForm.cantidad_minima_mayor, 3, MAX_DECIMAL_12_3, {
+        mustBePositive: true,
+      });
+      if (!q.ok) errs.cantidad_minima_mayor = q.error;
+    }
+
+    if (productForm.controla_inventario && productForm.alerta_inventario_minimo.trim() !== '') {
+      const a = validateStrictDecimal(productForm.alerta_inventario_minimo, 3, MAX_DECIMAL_12_3, {
+        allowBlank: true,
+      });
+      if (!a.ok) errs.alerta_inventario_minimo = a.error;
+    }
+
+    return errs;
+  }, [
+    isAdmin,
+    productForm.sku,
+    productForm.costo_usd,
+    productForm.precio_detal_usd,
+    productForm.precio_mayor_usd,
+    productForm.cantidad_minima_mayor,
+    productForm.controla_inventario,
+    productForm.alerta_inventario_minimo,
+  ]);
 
   const validateProductClient = (): { ok: true; payload: ProductWritePayload } | { ok: false } => {
     const errs: Record<string, string> = {};
@@ -1434,6 +1536,11 @@ export function CatalogView({
         onSubmit={handleProductFormSubmit}
         submitLabel={editingProduct ? 'Guardar cambios' : 'Crear producto'}
         isSubmitting={savingProduct}
+        submitDisabled={Boolean(
+          skuAvailability.error ||
+            barcodeAvailability.error ||
+            Object.keys(liveProductFieldErrors).length > 0,
+        )}
         errorMessage={productModalError}
         maxWidthClass="max-w-[680px]"
       >
@@ -1505,7 +1612,14 @@ export function CatalogView({
                 setProductForm((prev) => ({ ...prev, sku: e.target.value.toUpperCase() }));
                 setProductFieldErrors((prev) => ({ ...prev, sku: '' }));
               }}
-              error={productFieldErrors.sku || null}
+              error={productFieldErrors.sku || liveProductFieldErrors.sku || skuAvailability.error || null}
+              hint={
+                skuAvailability.isChecking
+                  ? 'Verificando SKU...'
+                  : skuAvailability.status === 'valid'
+                    ? 'SKU disponible'
+                    : undefined
+              }
               placeholder="Ej. HAR-001"
               required
             />
@@ -1517,9 +1631,19 @@ export function CatalogView({
                 setProductForm((prev) => ({ ...prev, codigo_barras: e.target.value }));
                 setProductFieldErrors((prev) => ({ ...prev, codigo_barras: '' }));
               }}
-              error={productFieldErrors.codigo_barras || null}
+              error={
+                productFieldErrors.codigo_barras ||
+                barcodeAvailability.error ||
+                null
+              }
               placeholder="Opcional"
-              hint="Puedes escanearlo desde el lector USB o el escáner móvil local"
+              hint={
+                barcodeAvailability.isChecking
+                  ? 'Verificando código...'
+                  : barcodeAvailability.status === 'valid'
+                    ? 'Código disponible'
+                    : 'Puedes escanearlo desde el lector USB o el escáner móvil local'
+              }
             />
           </div>
 
@@ -1621,7 +1745,7 @@ export function CatalogView({
                   setProductForm((prev) => ({ ...prev, costo_usd: e.target.value }));
                   setProductFieldErrors((prev) => ({ ...prev, costo_usd: '' }));
                 }}
-                error={productFieldErrors.costo_usd || null}
+                error={productFieldErrors.costo_usd || liveProductFieldErrors.costo_usd || null}
                 hint="Visible solo para administradores"
               />
             )}
@@ -1636,7 +1760,7 @@ export function CatalogView({
                   setProductForm((prev) => ({ ...prev, precio_detal_usd: e.target.value }));
                   setProductFieldErrors((prev) => ({ ...prev, precio_detal_usd: '' }));
                 }}
-                error={productFieldErrors.precio_detal_usd || null}
+                error={productFieldErrors.precio_detal_usd || liveProductFieldErrors.precio_detal_usd || null}
                 hint="Puede guardarse en 0.00 como borrador; no se podrá facturar hasta asignar precio"
                 placeholder="Ej. 1.6500"
               />
@@ -1651,7 +1775,7 @@ export function CatalogView({
                 setProductForm((prev) => ({ ...prev, precio_mayor_usd: e.target.value }));
                 setProductFieldErrors((prev) => ({ ...prev, precio_mayor_usd: '' }));
               }}
-              error={productFieldErrors.precio_mayor_usd || null}
+              error={productFieldErrors.precio_mayor_usd || liveProductFieldErrors.precio_mayor_usd || null}
               hint="Debe ser menor al detal y no inferior al costo"
               placeholder="Ej. 1.4500"
             />
@@ -1668,7 +1792,7 @@ export function CatalogView({
                 }));
                 setProductFieldErrors((prev) => ({ ...prev, cantidad_minima_mayor: '' }));
               }}
-              error={productFieldErrors.cantidad_minima_mayor || null}
+              error={productFieldErrors.cantidad_minima_mayor || liveProductFieldErrors.cantidad_minima_mayor || null}
               placeholder="Ej. 6.000"
             />
           </div>
@@ -1720,7 +1844,7 @@ export function CatalogView({
                 }));
                 setProductFieldErrors((prev) => ({ ...prev, alerta_inventario_minimo: '' }));
               }}
-              error={productFieldErrors.alerta_inventario_minimo || null}
+              error={productFieldErrors.alerta_inventario_minimo || liveProductFieldErrors.alerta_inventario_minimo || null}
               hint="0 desactiva la alerta en el almacén principal"
               disabled={!productForm.controla_inventario}
             />

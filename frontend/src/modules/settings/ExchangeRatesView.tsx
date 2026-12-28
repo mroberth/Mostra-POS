@@ -500,9 +500,17 @@ export function ExchangeRatesView({
                   tabular
                   value={manualRate}
                   onChange={(event) => {
-                    setManualRate(event.target.value);
-                    if (rateError) {
-                      setRateError(validateRateInput(event.target.value).error);
+                    const nextVal = event.target.value;
+                    setManualRate(nextVal);
+                    if (nextVal.trim() === '') {
+                      setRateError(null);
+                    } else {
+                      setRateError(validateRateInput(nextVal).error);
+                    }
+                  }}
+                  onBlur={() => {
+                    if (manualRate.trim() !== '') {
+                      setRateError(validateRateInput(manualRate).error);
                     }
                   }}
                   error={rateError}
@@ -515,8 +523,13 @@ export function ExchangeRatesView({
                   tabular
                   value={effectiveDate}
                   onChange={(event) => {
-                    setEffectiveDate(event.target.value);
-                    if (dateError) setDateError(null);
+                    const nextDate = event.target.value;
+                    setEffectiveDate(nextDate);
+                    if (nextDate && !/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+                      setDateError('Selecciona una fecha válida.');
+                    } else {
+                      setDateError(null);
+                    }
                   }}
                   error={dateError}
                 />
@@ -527,6 +540,7 @@ export function ExchangeRatesView({
                     variant="primary"
                     size="md"
                     isLoading={savingManual}
+                    disabled={Boolean(rateError || dateError)}
                     className="min-h-[44px] w-full sm:w-auto"
                   >
                     Registrar tasa

@@ -99,6 +99,7 @@ Referencia viva de los endpoints implementados en `backend/public/index.php`.
 | Método | Ruta | Auth / Permiso | Descripción |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/ventas` | `ventas.crear` | Crea venta atómica con snapshot de tasa BCV y `costo_usd_historico`, valida `expected_exchange_rate` (`409 EXCHANGE_RATE_CHANGED`), calcula IVA/IGTF (sobre divisa neta), registra `pagos` y `vueltos` en `VES`/`USD`, descuenta `niveles_inventario` y escribe en `movimientos_inventario`. Opcionalmente elimina `ticket_en_espera_id`. |
+| `GET` | `/api/ventas/verificar-referencia` | `ventas.crear` | Verifica en tiempo real si ya existe un pago hoy con el mismo `?metodo_pago=&referencia=&monto=` (`{ duplicada: bool }`), evitando falsos `404` en la consola de diagnóstico. |
 | `GET` | `/api/ventas` | Autenticado | Lista ventas filtrables por `?sesion_caja_id=`, `?estado=`, `?limite=`. |
 | `GET` | `/api/ventas/{id}` | Autenticado | Detalle completo de venta, líneas, pagos y bloque `comprobante` listo para `POS-80C` (filtra `costo_usd_historico` si el rol no es `admin`). |
 | `POST` | `/api/ventas/{id}/anular` | `ventas.anular` | Anula venta completada con `motivo_anulacion`, revierte inventario en Kardex (`anulacion_venta`) y excluye sus pagos del arqueo. |

@@ -96,6 +96,8 @@ export function resolveMediaUrl(relativePath: string | null | undefined): string
 export interface RequestOptions extends Omit<RequestInit, 'body' | 'method'> {
   timeoutMs?: number;
   skipAuth?: boolean;
+  /** Evita reportar respuestas 4xx esperadas (ej. 404 en checks de disponibilidad). */
+  silentErrorReport?: boolean;
 }
 
 async function executeFetch<T>(
@@ -105,7 +107,14 @@ async function executeFetch<T>(
   options: RequestOptions = {},
   isMultipart = false,
 ): Promise<ApiSuccessResponse<T>> {
-  const { timeoutMs = 8000, headers, skipAuth = false, signal: callerSignal, ...restOptions } = options;
+  const {
+    timeoutMs = 8000,
+    headers,
+    skipAuth = false,
+    silentErrorReport = false,
+    signal: callerSignal,
+    ...restOptions
+  } = options;
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   if (callerSignal?.aborted) {
     throw new ApiClientError('Solicitud cancelada.', 0, 'REQUEST_ABORTED');
@@ -174,6 +183,7 @@ async function executeFetch<T>(
         response.status === 401 &&
         (normalizedPath === '/api/auth/login' || normalizedPath === '/api/auth/me');
       if (
+        !silentErrorReport &&
         response.status >= 400 &&
         normalizedPath !== '/api/sistema/errores-cliente' &&
         !isExpectedAuthRejection

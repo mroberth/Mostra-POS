@@ -247,6 +247,51 @@ export function SettingsView({
   const [userFieldErrors, setUserFieldErrors] = useState<Record<string, string>>({});
   const [confirmUserChangeMsg, setConfirmUserChangeMsg] = useState<string | null>(null);
 
+  const liveTaxErrors = useMemo(() => {
+    const errs: Record<string, string> = {};
+    const code = taxCode.trim().toUpperCase();
+    const existingTaxes = data?.impuestos ?? [];
+    if (!editingTax && code !== '') {
+      if (!/^[A-Z0-9_-]{2,30}$/.test(code)) {
+        errs.codigo = 'Usa letras, números, guion o guion bajo (2 a 30 caracteres).';
+      } else if (existingTaxes.some((t) => t.codigo.toUpperCase() === code)) {
+        errs.codigo = `Ya existe un impuesto con código "${code}".`;
+      }
+    }
+    const rateRaw = taxRate.trim().replace(',', '.');
+    if (rateRaw !== '') {
+      const n = Number(rateRaw);
+      if (!/^\d+(\.\d{1,4})?$/.test(rateRaw) || n < 0 || n > 100) {
+        errs.tasa = 'Ingresa una alícuota entre 0 y 100 (máx. 4 decimales).';
+      }
+    }
+    if (taxName.trim().length > 80) {
+      errs.nombre = 'Máximo 80 caracteres.';
+    }
+    return errs;
+  }, [editingTax, taxCode, taxRate, taxName, data?.impuestos]);
+
+  const liveUserErrors = useMemo(() => {
+    const errs: Record<string, string> = {};
+    const username = userUsername.trim().toLowerCase();
+    if (!editingUser && username !== '') {
+      if (!/^[a-z0-9._-]{3,60}$/.test(username)) {
+        errs.nombre_usuario = 'Usa entre 3 y 60 caracteres en minúsculas (sin espacios).';
+      } else if (username === 'soporte') {
+        errs.nombre_usuario = 'El usuario "soporte" está reservado y se gestiona solo por CLI.';
+      } else if (users.some((u) => u.nombre_usuario.toLowerCase() === username)) {
+        errs.nombre_usuario = `El usuario "${username}" ya existe.`;
+      }
+    }
+    if (userPassword !== '' && userPassword.length < 8) {
+      errs.clave = 'La contraseña debe tener al menos 8 caracteres.';
+    }
+    if (userPasswordConfirm !== '' && userPasswordConfirm !== userPassword) {
+      errs.clave_confirm = 'Las contraseñas no coinciden.';
+    }
+    return errs;
+  }, [editingUser, userUsername, userPassword, userPasswordConfirm, users]);
+
   const settingsAbortRef = useRef<AbortController | null>(null);
   const usersAbortRef = useRef<AbortController | null>(null);
 
@@ -1773,6 +1818,7 @@ export function SettingsView({
         onSubmit={(e) => void handleSaveTax(e)}
         submitLabel={editingTax ? 'Guardar cambios' : 'Crear impuesto'}
         isSubmitting={savingTax}
+        submitDisabled={Object.keys(liveTaxErrors).length > 0}
         errorMessage={taxModalError}
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1784,7 +1830,7 @@ export function SettingsView({
               setTaxCode(e.target.value.toUpperCase());
               if (taxFieldErrors.codigo) setTaxFieldErrors((prev) => ({ ...prev, codigo: '' }));
             }}
-            error={taxFieldErrors.codigo || null}
+            error={taxFieldErrors.codigo || liveTaxErrors.codigo || null}
             placeholder="Ej. IVA_16"
             disabled={Boolean(editingTax)}
           />
@@ -1798,7 +1844,7 @@ export function SettingsView({
               setTaxRate(e.target.value);
               if (taxFieldErrors.tasa) setTaxFieldErrors((prev) => ({ ...prev, tasa: '' }));
             }}
-            error={taxFieldErrors.tasa || null}
+            error={taxFieldErrors.tasa || liveTaxErrors.tasa || null}
             placeholder="Ej. 16,0000"
           />
         </div>
@@ -1810,7 +1856,7 @@ export function SettingsView({
             setTaxName(e.target.value);
             if (taxFieldErrors.nombre) setTaxFieldErrors((prev) => ({ ...prev, nombre: '' }));
           }}
-          error={taxFieldErrors.nombre || null}
+          error={taxFieldErrors.nombre || liveTaxErrors.nombre || null}
           placeholder="Ej. IVA General (16%)"
         />
         <InputField
@@ -1886,6 +1932,7 @@ export function SettingsView({
         onSubmit={(e) => void handleSaveUser(e)}
         submitLabel={editingUser ? 'Guardar cambios' : 'Crear usuario'}
         isSubmitting={savingUser}
+        submitDisabled={Object.keys(liveUserErrors).length > 0}
         errorMessage={userModalError}
       >
         <InputField
@@ -1899,7 +1946,7 @@ export function SettingsView({
               setUserFieldErrors((prev) => ({ ...prev, nombre_usuario: '' }));
             }
           }}
-          error={userFieldErrors.nombre_usuario || null}
+          error={userFieldErrors.nombre_usuario || liveUserErrors.nombre_usuario || null}
           placeholder="Ej. cajero01"
           disabled={Boolean(editingUser)}
           hint="Minúsculas sin espacios (3 a 60 caracteres)"
@@ -1944,7 +1991,7 @@ export function SettingsView({
                     setUserFieldErrors((prev) => ({ ...prev, clave: '' }));
                   }
                 }}
-                error={userFieldErrors.clave || null}
+                error={userFieldErrors.clave || liveUserErrors.clave || null}
                 hint="Mínimo 8 caracteres"
               />
             </div>
@@ -1970,7 +2017,7 @@ export function SettingsView({
                 setUserFieldErrors((prev) => ({ ...prev, clave_confirm: '' }));
               }
             }}
-            error={userFieldErrors.clave_confirm || null}
+            error={userFieldErrors.clave_confirm || liveUserErrors.clave_confirm || null}
           />
         </div>
         <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-[14px]">
