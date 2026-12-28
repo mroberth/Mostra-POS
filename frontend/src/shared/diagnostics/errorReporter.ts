@@ -32,7 +32,10 @@ function getStoredToken(): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  return window.sessionStorage.getItem('pos_core_auth_token');
+  return (
+    window.localStorage.getItem('mostra_auth_token') ??
+    window.sessionStorage.getItem('mostra_auth_token')
+  );
 }
 
 export function sanitizeClientText(value: string, maxLength = 500): string {
@@ -85,7 +88,6 @@ export function reportClientError(payload: ClientErrorPayload): void {
     return;
   }
 
-  // Nunca reportar errores originados por el propio endpoint de ingesta
   if (payload.ruta && payload.ruta.includes(CLIENT_ERROR_ENDPOINT)) {
     return;
   }
@@ -127,15 +129,12 @@ export function reportClientError(payload: ClientErrorPayload): void {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 
-  // Envio completamente silencioso (fire-and-forget) para no bloquear caja ni generar bucles
   void fetch(`${getApiBaseUrl()}${CLIENT_ERROR_ENDPOINT}`, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
     keepalive: true,
-  }).catch(() => {
-    // Silencioso si el servidor no responde
-  });
+  }).catch(() => {});
 }
 
 export function installGlobalErrorHandlers(): void {

@@ -1,8 +1,5 @@
 /**
  * Decodificador offline de códigos EAN-13 de balanzas electrónicas (COM-04).
- * Estándar comercial Venezuela / GS1 uso interno (prefijos 20–29):
- * - Prefijos 20–24: peso variable  (PP IIIII WWWWW C) -> gramos / 1000 = kg
- * - Prefijos 25–29: precio variable (PP IIIII VVVVV C) -> monto con 2 decimales
  */
 
 export interface DecodedScaleBarcode {
@@ -10,9 +7,7 @@ export interface DecodedScaleBarcode {
   prefix: string;
   plu: string;
   mode: 'peso' | 'precio';
-  /** Peso en kg (string con 3 decimales exactos) cuando mode === 'peso' */
   weightKg: string | null;
-  /** Valor monetario codificado (string con 2 decimales) cuando mode === 'precio' */
   encodedPrice: string | null;
 }
 

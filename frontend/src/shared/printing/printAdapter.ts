@@ -1,15 +1,6 @@
 import { reportClientError } from '../diagnostics/errorReporter';
 
-/**
- * Adaptador desacoplado de impresion para Mostra (Adapter Pattern).
- * Ningun componente visual debe invocar hardware directamente.
- *
- * - v1: Agente local ESC/POS (POS-80C, 80mm, 42 columnas) + fallback a vista previa HTML.
- * - v2: Agente local Windows C# (.NET) para impresoras fiscales SENIAT (TFHKA).
- */
-
 export type PrinterMode = 'ninguno' | 'agente_escpos' | 'agente_fiscal';
-
 export type PrinterConnectionState = 'online' | 'offline' | 'disabled';
 
 export interface ReceiptLineItemPayload {
@@ -36,12 +27,14 @@ export interface ReceiptPaymentPayload {
   moneda: 'VES' | 'USD';
   monto: string;
   referencia?: string | null;
+  banco_codigo?: string | null;
+  dato_pagador?: string | null;
 }
 
 export interface PrintReceiptPayload {
   numero_venta: string;
   fecha_emision: string;
-  columnas: number; // Por defecto 42 para POS-80C
+  columnas: number;
   estado_fiscal?: string;
   numero_factura_fiscal?: string | null;
   vendedor?: string | null;
@@ -65,22 +58,23 @@ export interface PrintReceiptPayload {
   } | null;
   tasa_bcv: string;
   items: ReceiptLineItemPayload[];
+  desglose_iva?: Array<{
+    tasa: string;
+    base_ves: string;
+    impuesto_ves: string;
+    exento: boolean;
+  }>;
   totales: {
     subtotal_ves: string;
     descuento_ves: string;
     impuesto_iva_ves: string;
+    base_igtf_ves?: string;
+    tasa_igtf?: string;
     igtf_ves: string;
     total_ves: string;
     total_usd: string;
   };
   pagos: ReceiptPaymentPayload[];
-}
-
-export interface PrinterStatusResult {
-  state: PrinterConnectionState;
-  mode: PrinterMode;
-  agentUrl: string;
-  message: string;
 }
 
 export interface PrintExecutionResult {
@@ -93,82 +87,16 @@ export interface PrintExecutionResult {
   errorMessage?: string;
 }
 
-export interface PrintAdapter {
-  checkStatus(): Promise<PrinterStatusResult>;
-  printReceipt(payload: PrintReceiptPayload): Promise<PrintExecutionResult>;
-  openCashDrawer(): Promise<boolean>;
-}
-
 const DEFAULT_AGENT_URL =
   import.meta.env.VITE_PRINT_AGENT_URL?.trim() || 'http://127.0.0.1:9100';
 
-export class LocalAgentPrintAdapter implements PrintAdapter {
+export class LocalAgentPrintAdapter {
   private readonly agentUrl: string;
   private readonly mode: PrinterMode;
 
   constructor(mode: PrinterMode = 'agente_escpos', agentUrl: string = DEFAULT_AGENT_URL) {
     this.mode = mode;
     this.agentUrl = agentUrl.replace(/\/+$/, '');
-  }
-
-  public async checkStatus(): Promise<PrinterStatusResult> {
-    if (this.mode === 'ninguno') {
-      return {
-        state: 'disabled',
-        mode: this.mode,
-        agentUrl: this.agentUrl,
-        message: 'Impresion fisica deshabilitada (solo vista previa HTML).',
-      };
-    }
-
-    try {
-      const response = await fetch(`${this.agentUrl}/health`, {
-        method: 'GET',
-        signal: AbortSignal.timeout(2500),
-      });
-
-      if (!response.ok) {
-        reportClientError({
-          origen: 'periferico',
-          severidad: 'error',
-          modulo: 'print_agent',
-          codigo_error: 'PRINT_AGENT_HTTP_ERROR',
-          mensaje: `Agente de impresión devolvió HTTP ${response.status}.`,
-          metodo_http: 'POST',
-          ruta: '/print',
-          estado_http: response.status,
-        });
-        return {
-          state: 'offline',
-          mode: this.mode,
-          agentUrl: this.agentUrl,
-          message: `Agente local respondio HTTP ${response.status}.`,
-        };
-      }
-
-      return {
-        state: 'online',
-        mode: this.mode,
-        agentUrl: this.agentUrl,
-        message: 'Impresora lista.',
-      };
-    } catch {
-      reportClientError({
-        origen: 'periferico',
-        severidad: 'advertencia',
-        modulo: 'print_agent',
-        codigo_error: 'PRINT_AGENT_UNREACHABLE',
-        mensaje: 'No se pudo contactar al agente de impresión local.',
-        metodo_http: 'POST',
-        ruta: '/print',
-      });
-      return {
-        state: 'offline',
-        mode: this.mode,
-        agentUrl: this.agentUrl,
-        message: 'Agente local de impresion no detectado.',
-      };
-    }
   }
 
   public async printReceipt(payload: PrintReceiptPayload): Promise<PrintExecutionResult> {
@@ -178,7 +106,7 @@ export class LocalAgentPrintAdapter implements PrintAdapter {
         recoverable: true,
         fallbackHtmlPreviewAvailable: true,
         errorCode: 'PRINTER_DISABLED',
-        errorMessage: 'Terminal configurada sin impresora fisica. Use vista previa HTML.',
+        errorMessage: 'Terminal configurada sin impresora física. Usa Ver PDF para imprimir.',
       };
     }
 
@@ -206,7 +134,7 @@ export class LocalAgentPrintAdapter implements PrintAdapter {
           recoverable: true,
           fallbackHtmlPreviewAvailable: true,
           errorCode: 'PRINT_AGENT_HTTP_ERROR',
-          errorMessage: `Error del agente de impresion (HTTP ${response.status}). Puede reintentar o abrir vista previa HTML.`,
+          errorMessage: `Error del agente de impresión (HTTP ${response.status}). Puedes reintentar o usar Ver PDF.`,
         };
       }
 
@@ -238,26 +166,10 @@ export class LocalAgentPrintAdapter implements PrintAdapter {
         fallbackHtmlPreviewAvailable: true,
         errorCode: 'PRINT_AGENT_UNREACHABLE',
         errorMessage:
-          'No se pudo contactar al agente de impresion local. La venta permanece segura; reintente o use vista previa HTML.',
+          'No se detectó el agente de impresión local. La venta está guardada; usa Ver PDF o reintenta.',
       };
-    }
-  }
-
-  public async openCashDrawer(): Promise<boolean> {
-    if (this.mode === 'ninguno') {
-      return false;
-    }
-
-    try {
-      const response = await fetch(`${this.agentUrl}/drawer/open`, {
-        method: 'POST',
-        signal: AbortSignal.timeout(3000),
-      });
-      return response.ok;
-    } catch {
-      return false;
     }
   }
 }
 
-export const defaultPrintAdapter: PrintAdapter = new LocalAgentPrintAdapter();
+export const defaultPrintAdapter = new LocalAgentPrintAdapter();

@@ -32,7 +32,10 @@ function floorWholeUnits(raw: string): bigint {
   return parsed < 0n ? 0n : parsed;
 }
 
-export function applyVesCashRounding(amountVes: string, step: CashRoundingStep): {
+export function applyVesCashRounding(
+  amountVes: string,
+  step: CashRoundingStep,
+): {
   roundedVes: string;
   diffVes: string;
 } {
@@ -49,8 +52,8 @@ export function applyVesCashRounding(amountVes: string, step: CashRoundingStep):
 }
 
 /**
- * Sugiere combinaciones practicas de vuelto (USD / Bs / Mixto) usando aritmetica decimal exacta.
- * Respeta el efectivo USD disponible en caja cuando se conoce (nunca sugiere mas dolares de los disponibles).
+ * Sugiere combinaciones prácticas de vuelto (USD / Bs / Mixto) usando aritmética decimal exacta.
+ * Respeta el efectivo USD disponible en caja cuando se conoce.
  */
 export function buildChangeSuggestions(params: {
   unassignedVes: string;
@@ -67,7 +70,7 @@ export function buildChangeSuggestions(params: {
   const exactUsd = decToUsd(exactVes, bcvRate, 2);
   const suggestions: ChangeSuggestion[] = [];
 
-  // 1) Mixto optimo: dolares enteros (limitados a lo disponible en caja) + resto en Bs
+  // 1) Mixto óptimo: dólares enteros + resto en Bs
   const idealWholeUsd = floorWholeUnits(exactUsd);
   let chosenWholeUsd = idealWholeUsd;
 
@@ -94,8 +97,8 @@ export function buildChangeSuggestions(params: {
       suggestions.push({
         id: 'mixed',
         label: decIsPositive(remVes, 2)
-          ? `Mixto: ${formatUSD(usdStr)} + ${formatVES(remVes)}`
-          : `Todo USD: ${formatUSD(usdStr)}`,
+          ? `${formatUSD(usdStr)} Efectivo USD + ${formatVES(remVes)} Efectivo Bs.`
+          : `${formatUSD(usdStr)} Efectivo USD`,
         detail: decIsPositive(diffVes, 2)
           ? `Redondeo efectivo Bs (${roundingStepVes}): -${formatVES(diffVes)}`
           : undefined,
@@ -104,7 +107,7 @@ export function buildChangeSuggestions(params: {
     }
   }
 
-  // 2) Todo en efectivo Bs (con redondeo opcional si esta configurado)
+  // 2) Todo en efectivo Bs
   const { roundedVes: fullVesRounded, diffVes: fullDiff } = applyVesCashRounding(
     exactVes,
     roundingStepVes,
@@ -112,7 +115,7 @@ export function buildChangeSuggestions(params: {
   if (decIsPositive(fullVesRounded, 2)) {
     suggestions.push({
       id: 'all_ves',
-      label: `Todo Bs: ${formatVES(fullVesRounded)}`,
+      label: `${formatVES(fullVesRounded)} Efectivo Bs.`,
       detail: decIsPositive(fullDiff, 2)
         ? `Redondeo ${roundingStepVes} Bs (-${formatVES(fullDiff)})`
         : undefined,
@@ -120,21 +123,20 @@ export function buildChangeSuggestions(params: {
     });
   }
 
-  // 3) Todo en USD (si alcanza el efectivo USD en caja o si se desconoce por cierre ciego)
+  // 3) Todo en USD
   const canUseAllUsd =
     decIsPositive(exactUsd, 2) &&
     (availableDrawerUsd === null || decCompare(availableDrawerUsd, exactUsd, 2) >= 0);
 
   if (canUseAllUsd) {
     const roundedBackVes = decMul(exactUsd, bcvRate, 2);
-    const alreadyMixedSame =
-      suggestions.some(
-        (s) => s.legs.length === 1 && s.legs[0].moneda === 'USD' && s.legs[0].monto === exactUsd,
-      );
+    const alreadyMixedSame = suggestions.some(
+      (s) => s.legs.length === 1 && s.legs[0].moneda === 'USD' && s.legs[0].monto === exactUsd,
+    );
     if (!alreadyMixedSame && decIsPositive(roundedBackVes, 2)) {
       suggestions.push({
         id: 'all_usd',
-        label: `Todo USD: ${formatUSD(exactUsd)}`,
+        label: `${formatUSD(exactUsd)} Efectivo USD`,
         legs: [{ metodo_pago: 'efectivo_usd', moneda: 'USD', monto: exactUsd }],
       });
     }

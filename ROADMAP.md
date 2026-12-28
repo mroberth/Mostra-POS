@@ -13,7 +13,7 @@ Antes de tomar cualquier tarea de este archivo:
    - `[~]` **En progreso** — trabajo parcial en curso.
    - `[x]` **Completado** — implementado y verificado con pruebas.
    - `[-]` **Descartado / Pospuesto** — incluir motivo breve al final de la línea.
-3. Trabajar **un bloque o tarea a la vez**, respetando el orden de prioridad (la **Fase 4: Ayuda interactiva** va antes que cualquier otra nueva funcionalidad).
+3. Trabajar **un bloque o tarea a la vez**, respetando el orden de prioridad (la **Fase 12: Mostra v2 — Nuevo Frontend** es el foco activo actual; consultar `docs/DESIGN_V2.md` y `docs/disenos-v2/`).
 4. Si una tarea involucra esquema de BD, reglas fiscales SENIAT o aritmética monetaria:
    - Actualizar primero [`docs/db_schema.md`](docs/db_schema.md) y/o [`docs/api_contract.md`](docs/api_contract.md).
    - Consultar al desarrollador si existe ambigüedad fiscal o de redondeo.
@@ -38,6 +38,7 @@ Antes de tomar cualquier tarea de este archivo:
 | Fase 9 | Migración desde uniCenta oPOS y *Shadow Run* | P2 | ⏳ Pendiente |
 | Fase 10 | Asistente / Chatbot guiado (local → híbrido) | P3 | ⏸️ Pospuesta |
 | Fase 11 | Diagnóstico y observabilidad del desarrollador (rol `soporte`) | P1 / DevOps | ✅ Completada (5/5) |
+| **Fase 12** | **Mostra v2 — Nuevo Frontend (`/caja` y `/gestion`)** | **P0 (Actual)** | 🔧 En progreso (Fase 1/4) |
 
 ---
 
@@ -172,6 +173,41 @@ Antes de tomar cualquier tarea de este archivo:
 
 ---
 
+## Fase 12 — Mostra v2: Nuevo Frontend (`/caja` y `/gestion`) (P0 · Foco actual)
+
+**Objetivo:** construir el **producto real v2** en una carpeta limpia **`frontend/`** (`frontend-viejo/` queda como pre-prototipo de solo lectura para reutilizar lógica/API), separando **`/caja`** (POS) de **`/gestion`** (Backoffice), **solo modo claro**, **lenguaje venezolano cotidiano** y las **15 pantallas aprobadas en Stitch** (`docs/disenos-v2/` + `docs/DESIGN_V2.md`).
+
+> **Roles activos en UI v2:** `cajero` (solo `/caja`), `admin` (acceso total + selector de modo) y `soporte` (CLI diagnóstico). **Sin rol `supervisor`.**
+> **Atajos definitivos de Caja:** `F2` Buscar/Escáner · `F4` Cliente · `F6` En espera · `F8` Cobrar · `F10` Detal/Mayor · `Esc` Cancelar/Cerrar modal.
+
+### Subfase 12.1 — Base visual, rutas, pulso LAN y acceso
+- [x] `V2-01` Endpoint ultraligero `GET /api/sistema/pulso` en `backend/src/Modules/System/` + tests unitarios. *(2026-12-28)*
+- [x] `V2-02` Proyecto `frontend/` (React 19 + Vite + Tailwind CSS v4) + `design-system/tokens.css` (solo modo claro, regla 85/12/3) + componentes base (`Button`, `Field`, `StatusBadge`, `StoreMark`, `MetricCard`, `DataTable`, `DataCard`, `Modal`, `Toast`, `StateView`, `ProductThumb`). *(2026-12-28)*
+- [x] `V2-03` Enrutador (`/configurar`, `/login`, `/elegir-modo`, `/caja`, `/gestion/*`), guards RBAC, `useLiveSync.ts`, `LoginPage` (`02-`), `ModeSelectorPage` (`03-`) y base de `SetupWizardPage` (`01-`). *(2026-12-28 — verificar pasos 2–5 del asistente al conectar backend)*
+
+### Subfase 12.2 — Flujo completo de Ventas (`/caja`)
+- [x] `V2-04` **POS Opción A (`04-pos-caja-principal.png`):** `1366×768` / `1024×768` sin scroll en totales ni CTA, grilla 3×3 con miniaturas `object-contain` sobre `#F1F5F9`, buscador/escáner `F2`, toggle `Detal / Mayor · F10`, pills de categoría, alertas no bloqueantes (`Por agotarse`, `Sin existencia`), ticket derecho fijo y atajos definitivos (`F2`/`F4`/`F6`/`F8`/`F10`/`Esc`). Reutilizar `posMath.ts` y `salesApi.ts` desde `frontend-viejo/`. *(2026-12-28)*
+- [x] `V2-05` **Modal Foto de Producto (`05-pos-modal-foto-producto.png`):** apertura con clic derecho (`onContextMenu`) y *long-press* táctil (`450 ms`), foto ampliada, categoría, existencia, precios Detal/Mayor y botón `+ Agregar al ticket`. *(2026-12-28)*
+- [x] `V2-06` **Modales auxiliares de Caja:** búsqueda/selección de cliente (`F4`) y tickets en espera (`F6`), reutilizando `customersApi.ts` y `salesApi.ts` desde `frontend-viejo/`. *(2026-12-28)*
+- [x] `V2-07` **Modal de Cobro Mixto (`06-pos-modal-cobro-mixto.png`, `F8`):** 7 métodos VE (`Efectivo $`, `Efectivo Bs.`, `Pago Móvil`, `Punto de venta Débito/Crédito`, `Biopago`, `Zelle`), IGTF 3% dinámico solo sobre divisas, referencia bancaria antiduplicado, barra de cobertura 100% y sugerencia de vuelto mixto (reutilizar `changeSuggester.ts`). *(2026-12-28)*
+- [x] `V2-08` **Venta Emitida — Pico-Final (`07-pos-venta-emitida.png`):** toast de confirmación, vuelto destacado en 2 monedas, vista previa de ticket térmico `POS-80C` (80 mm), envío a `print-agent` / PDF y `Nueva venta · F2`. *(2026-12-28)*
+
+### Subfase 12.3 — Modo Gestión (`/gestion/*`) + Sincronización en vivo
+- [x] `V2-09` **Resumen en vivo (`08-gestion-resumen-en-vivo.png`):** conectado a `useLiveSync`, 4 KPIs, desglose por método de pago, estado de cajas abiertas y tabla de últimas ventas en vivo. *(2026-12-28)*
+- [x] `V2-10` **Productos e inventario (`09-gestion-productos.png`):** miniaturas `36×36`, `Costo USD` solo visible para `admin`, precios Detal USD/Bs. y Mayor USD, estados `Por agotarse`/`Sin existencia`, modal crear/editar producto con subida WebP (`imageWebp.ts`). *(2026-12-28)*
+- [x] `V2-11` **Cuadre de caja — Corte X / Cierre Z (`10-gestion-cuadre-caja.png`):** conciliación estrictamente **separada** Gaveta `USD` vs Gaveta `VES` + referencias electrónicas aparte (`Zelle`, `Pago Móvil`, `Débito`, `Biopago`), observaciones y cierre atómico. *(2026-12-28)*
+- [x] `V2-12` **Movimientos de inventario (`11-gestion-movimientos.png`):** historial sin usar la palabra *"Kardex"*, filtros por tipo/depósito y modal `+ Registrar movimiento` (ajustes/traspasos). *(2026-12-28)*
+- [x] `V2-13` **Créditos y abonos (`12-gestion-creditos-abonos.png`):** KPIs, saldos pendientes USD/Bs., vencimientos y modal `Cobrar abono` (mixto a tasa BCV del día). *(2026-12-28)*
+- [x] `V2-14` **Compras y proveedores (`13-gestion-compras-proveedores.png`):** facturas de proveedor que suman mercancía y actualizan costos, más gestión de proveedores y pagos. *(2026-12-28)*
+- [x] `V2-15` **Tasa BCV e impuestos (`14-gestion-tasa-bcv-impuestos.png`):** consulta automática + respaldo manual offline, historial inmutable y switches IVA / IGTF (3% divisas). *(2026-12-28)*
+- [x] `V2-16` **Vistas administrativas restantes:** Ventas/anulaciones, Clientes, Reportes/Libros fiscales SENIAT, Configuración (marca blanca, logo, usuarios, respaldos) y Diagnóstico (`soporte`). *(2026-12-28)*
+
+### Subfase 12.4 — Completar Asistente de primera vez y Piloto real
+- [x] `V2-17` Completar y conectar los pasos 2–5 de `SetupWizardPage` (*Tasa BCV e impuestos*, *Admin y caja*, *Impresora opcional*, *Productos CSV/uniCenta/vacío*) + bloqueo permanente al finalizar. *(2026-12-28)*
+- [~] `V2-18` Verificación integral de `frontend/` (`npm run build`, pruebas manuales en `1366×768` y `1024×768`, responsive `< 1024px` / `DataCard < 640px`, 0 hexadecimales sueltos, lenguaje VE) y piloto real con escáner e impresora `POS-80C` (al cerrar, retirar o archivar `frontend-viejo/`). *(2026-12-28: `npm run build` OK con code-splitting `React.lazy` y chunk inicial `287 kB`, PHPUnit `168/168` OK, auditoría de tokens/solo claro/lenguaje VE limpia y verificación en navegador OK en `/configurar` `1366×768` / `1024×768` y `/login` `390×844`; pendiente revisión interactiva autenticada en `/caja` y `/gestion/*`, piloto físico con escáner e impresora `POS-80C` y archivo/retiro de `frontend-viejo/`).*
+
+---
+
 ## Registro de avances
 
 | Fecha | ID | Resumen | Estado |
@@ -190,3 +226,7 @@ Antes de tomar cualquier tarea de este archivo:
 | 2026-12-26 | `MIG-01`, `MIG-02` | **Fase 9 implementada (2/2):** `UnicentaMapper`, `UnicentaImporter` (fix de memoria OOM pasando a *streaming* `iterateLegacy()` con `ATTR_USE_BUFFERED_QUERY=false`), `ShadowRunComparator` y CLIs `import_unicenta.php` / `shadow_run_compare.php`. **Importación real verificada** contra `unicentaopos`: `1` categoría, `293` productos, `254` imágenes extraídas a disco, `267` saldos iniciales en Kardex, `0` colisiones. PHPUnit `143/143` (`615` assertions) OK. *(Pendiente salida de `shadow_run_compare.php` en vivo)* | ✅ |
 | 2026-12-26 | `DIA-01`–`DIA-05` | **Fase 11 completada (5/5):** migración `20261226000010` (rol aislado `soporte`, permiso exclusivo `sistema.diagnosticar`, tabla `registros_errores`), CLI `backend/bin/support_user.php`, `ErrorSanitizer`, `ErrorLogWriter` (JSONL + MariaDB), `ExceptionHandler` con `register_shutdown_function`, aislamiento fail-closed en `AuthMiddleware` + bloqueo `403 SUPPORT_CLI_ONLY` en `AuthService`, módulo REST `Diagnostics` (`/api/sistema/*`), captura frontend (`ErrorBoundary`, `errorReporter.ts`, hooks en `client.ts` y `printAdapter.ts`) y `SystemDiagnosticsView`. PHPUnit `154/154` (`682` assertions). | ✅ |
 | 2026-12-27 | `DIA-02`–`DIA-04`, `ExchangeRates` | **Pulido de diagnóstico y tasas:** filtrado de `401` esperados en login/sesión, padding/scroll del modal de detalle, visor JSONL legible/formateado, botón `Copiar reporte` enfocado solo al error seleccionado; integración **DolarApi Venezuela** (`USD`/`EUR` oficial) como fuente principal + respaldo `bcv.org.ve`, deduplicación (`sin_cambios`) y rate limit dedicado (`3`/ráfaga, recarga ~30s). **Fase 10 (Chatbot)** pospuesta (`[-]`) para próximos meses. PHPUnit `162/162` (`720` assertions) · `npm run build` OK. | ✅ |
+| 2026-12-28 | `V2-01`–`V2-03` | **Subfase 12.1 completada:** endpoint `GET /api/sistema/pulso`, nuevo `frontend/` (React 19 + Vite + Tailwind v4 + fuentes offline), `tokens.css` solo claro, componentes base, `useLiveSync`, `LoginPage` (`02-`), `ModeSelectorPage` (`03-`) y Paso 1 de `SetupWizardPage` (`01-`). PHPUnit `168/168` (`751` assertions) · `npm run build` OK. | ✅ |
+| 2026-12-28 | `V2-04`–`V2-08` | **Subfase 12.2 completada (`/caja` POS Opción A):** reutilización de `decimal.ts`, `posMath.ts`, `changeSuggester.ts`, `catalogApi.ts`, `customersApi.ts`, `salesApi.ts`, `cashApi.ts`, `useBarcodeScanner.ts`, `ean13Scale.ts` y `printAdapter.ts`; vistas `PosPage` (`04-`), `ProductPhotoModal` (`05-`), `CustomerModal` (`F4`), `HeldTicketsModal` (`F6`), `OpenCashSessionModal`, `PaymentModal` (`06-`) y `SaleSuccessModal` (`07-`). `npm run build` OK sin hexadecimales sueltos ni tecnicismos prohibidos. | ✅ |
+| 2026-12-28 | `V2-09`–`V2-16` | **Subfase 12.3 completada (`/gestion/*` + `/diagnostico`):** formato numérico VE estricto (`punto miles, coma decimal`) corregido en `money.ts` y `localeVe.ts`; vistas `ResumenEnVivoPage` (`08-`), `ProductosPage` (`09-`), `CuadreCajaPage` (`10-`), `MovimientosPage` (`11-`), `CreditosAbonosPage` (`12-`), `ComprasProveedoresPage` (`13-`), `TasaBcvImpuestosPage` (`14-`), `VentasPage`, `ClientesPage`, `ReportesPage`, `ConfiguracionPage` y `DiagnosticoPage` (`soporte`). `npm run build` OK. *(Diagnóstico BD: los 293 productos migrados desde uniCenta quedaron multiplicados por `935.48` por haberse importado como USD estando en VES; pendiente confirmación para corregir en MariaDB).* | ✅ |
+| 2026-12-28 | `V2-17`, `V2-18` | **Corrección de precios migrados + Subfase 12.4:** convertidos los `293` productos con `legacy_id IS NOT NULL` en MariaDB (`÷ 935.4800` vía `Decimal::toUsd` dentro de transacción PDO con respaldo JSON previo; promedio actual `$6,05`); completados pasos 2–5 de `SetupWizardPage` con bloqueo al finalizar (`SetupWizardSteps.tsx`), devoluciones parciales (`SaleReturnModal`) y code-splitting `React.lazy`. Ajustes responsivos verificados en navegador (`http://127.0.0.1:5173`): `/configurar` centrado en 2 columnas sin overflow (`1366×768` y `1024×768`) y `/login` compacto sobre el pliegue (`390×844`). PHPUnit `168/168` (`751` assertions) · `npm run build` OK (`1.88s`, chunk inicial `287 kB`). *(Pendiente revisión autenticada en `/caja` y `/gestion/*` y piloto físico con escáner e impresora `POS-80C`).* | ⏳ |

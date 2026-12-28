@@ -1,6 +1,5 @@
 /**
- * Conversor local en navegador hacia WebP usando Canvas.
- * Genera variantes ligeras (160px miniatura y 600px grande) antes de enviar por LAN.
+ * Conversor local en navegador hacia WebP usando Canvas (sin depender de ext-gd en servidor).
  */
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -8,7 +7,7 @@ export const ALLOWED_IMAGE_TYPES = ['image/webp', 'image/jpeg', 'image/png'] as 
 
 export function validateImageFile(file: File): string | null {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
-    return 'Formato no soportado. Selecciona una imagen JPG, PNG o WebP.';
+    return 'Formato no soportado. Selecciona una imagen PNG, JPG o WebP.';
   }
   if (file.size <= 0) {
     return 'El archivo seleccionado está vacío.';
@@ -38,7 +37,7 @@ function loadImageElement(file: File): Promise<HTMLImageElement> {
 async function renderWebpBlob(
   img: HTMLImageElement,
   maxDimension: number,
-  quality = 0.82,
+  quality = 0.84,
 ): Promise<Blob> {
   const scale = Math.min(1, maxDimension / Math.max(img.naturalWidth, img.naturalHeight, 1));
   const width = Math.max(1, Math.round(img.naturalWidth * scale));
@@ -76,23 +75,6 @@ async function renderWebpBlob(
       quality,
     );
   });
-}
-
-export async function prepareProductWebpFormData(file: File): Promise<FormData> {
-  const validationError = validateImageFile(file);
-  if (validationError) {
-    throw new Error(validationError);
-  }
-  const img = await loadImageElement(file);
-  const [thumbBlob, largeBlob] = await Promise.all([
-    renderWebpBlob(img, 160, 0.8),
-    renderWebpBlob(img, 600, 0.84),
-  ]);
-
-  const formData = new FormData();
-  formData.append('thumb', thumbBlob, 'thumb.webp');
-  formData.append('large', largeBlob, 'large.webp');
-  return formData;
 }
 
 export async function prepareSingleWebpFormData(

@@ -2,24 +2,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/jetbrains-mono';
-import './index.css';
-import { App } from './App';
-import { ErrorBoundary, ToastProvider } from './shared/components';
+import './design-system/tokens.css';
 import { installGlobalErrorHandlers } from './shared/diagnostics/errorReporter';
+import { App } from './App';
 
 installGlobalErrorHandlers();
 
-const rootElement = document.getElementById('root');
-if (!rootElement) {
-  throw new Error('No se encontró el nodo raíz #root en index.html.');
-}
-
-createRoot(rootElement).render(
+createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary>
-      <ToastProvider>
-        <App />
-      </ToastProvider>
-    </ErrorBoundary>
+    <App />
   </StrictMode>,
 );

@@ -12,7 +12,7 @@ function normalizeDecimalParts(
       ? Number.isFinite(raw)
         ? raw.toFixed(Math.max(scale + 4, 6))
         : '0'
-      : raw.trim();
+      : raw.trim().replace(',', '.');
 
   const match = /^([+-])?(\d+)(?:\.(\d+))?$/.exec(str);
   if (!match) {
@@ -55,9 +55,7 @@ function groupThousands(intDigits: string, separator: string): string {
   return intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, separator);
 }
 
-/**
- * Formatea un monto en dolares estadounidenses con estandar venezolano (ej. "$12,50", "$1.250,50").
- */
+/** Formatea USD con estándar venezolano: punto miles, coma decimal (ej. "$1.428,50"). */
 export function formatUSD(value: string | number): string {
   const { negative, intDigits, fracDigits } = normalizeDecimalParts(value, 2);
   const grouped = groupThousands(intDigits, '.');
@@ -65,9 +63,7 @@ export function formatUSD(value: string | number): string {
   return `${sign}$${grouped},${fracDigits}`;
 }
 
-/**
- * Formatea un costo unitario en USD a 4 decimales exactos con estandar venezolano (ej. "$0,0450", "$1,1500").
- */
+/** Formatea costo unitario USD a 4 decimales exactos con estándar venezolano (ej. "$0,0450", "$1,1500"). */
 export function formatUnitCostUSD(value: string | number): string {
   const { negative, intDigits, fracDigits } = normalizeDecimalParts(value, 4);
   const grouped = groupThousands(intDigits, '.');
@@ -75,9 +71,7 @@ export function formatUnitCostUSD(value: string | number): string {
   return `${sign}$${grouped},${fracDigits}`;
 }
 
-/**
- * Formatea un monto en bolivares venezolanos (ej. "Bs. 625,00", "Bs. 1.250,50").
- */
+/** Formatea Bolivares con estandar venezolano (ej. "Bs. 57.140,00"). */
 export function formatVES(value: string | number): string {
   const { negative, intDigits, fracDigits } = normalizeDecimalParts(value, 2);
   const grouped = groupThousands(intDigits, '.');
@@ -85,9 +79,15 @@ export function formatVES(value: string | number): string {
   return `${sign}Bs. ${grouped},${fracDigits}`;
 }
 
-/**
- * Formatea una tasa de cambio BCV a 4 decimales (ej. "Bs. 52,1893").
- */
+/** Formatea tasa BCV a 2 decimales visibles en barras compactas (ej. "Bs. 40,00"). */
+export function formatRateBCVCompact(value: string | number): string {
+  const { negative, intDigits, fracDigits } = normalizeDecimalParts(value, 2);
+  const grouped = groupThousands(intDigits, '.');
+  const sign = negative ? '-' : '';
+  return `${sign}Bs. ${grouped},${fracDigits}`;
+}
+
+/** Formatea tasa BCV a 4 decimales exactos (ej. "Bs. 52,1893"). */
 export function formatRateBCV(value: string | number): string {
   const { negative, intDigits, fracDigits } = normalizeDecimalParts(value, 4);
   const grouped = groupThousands(intDigits, '.');

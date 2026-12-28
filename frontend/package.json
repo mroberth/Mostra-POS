@@ -1,7 +1,7 @@
 {
   "name": "mostra-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,6 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
-    "driver.js": "^1.14.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

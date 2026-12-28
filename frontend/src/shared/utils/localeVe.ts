@@ -68,8 +68,15 @@ export function formatDecimalVE(raw: string | number | null | undefined, scale =
   return scale > 0 ? `${sign}${grouped},${fracDigits}` : `${sign}${grouped}`;
 }
 
-export function formatPercentVE(raw: string | number | null | undefined, scale = 2): string {
-  return `${formatDecimalVE(raw, scale)}%`;
+export function formatQtyDisplay(raw: string | number | null | undefined): string {
+  const str = String(raw ?? '0').trim().replace(',', '.');
+  const match = /^([+-])?(\d+)(?:\.(\d+))?$/.exec(str);
+  if (!match) return '0';
+  const sign = match[1] === '-' ? '-' : '';
+  const rawInt = match[2].replace(/^0+(?=\d)/, '') || '0';
+  const intPart = rawInt.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const fracPart = (match[3] ?? '').replace(/0+$/, '');
+  return fracPart ? `${sign}${intPart},${fracPart}` : `${sign}${intPart}`;
 }
 
 export function formatDateVE(isoDate: string | null | undefined): string {
@@ -83,13 +90,17 @@ export function formatDateVE(isoDate: string | null | undefined): string {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
+export function formatPercentVE(raw: string | number | null | undefined, scale = 2): string {
+  return `${formatDecimalVE(raw, scale)}%`;
+}
+
 export function formatDateTimeVE(timestamp: string | null | undefined): string {
   if (!timestamp) {
     return '—';
   }
   const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(timestamp.trim());
   if (!match) {
-    return formatDateVE(timestamp);
+    return timestamp;
   }
   const hour24 = parseInt(match[4], 10);
   const suffix = hour24 >= 12 ? 'p. m.' : 'a. m.';

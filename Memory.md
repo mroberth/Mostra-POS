@@ -12,14 +12,22 @@ Este documento registra los acuerdos técnicos definitivos y el avance del proye
 6. **Autenticación y RBAC en LAN:** Tokens Bearer firmados con `HMAC-SHA256` (`Core\Security\TokenManager`) sin dependencias externas, validando usuario activo y permisos de `roles`/`permisos`/`rol_permisos` en `AuthMiddleware` y `PermissionMiddleware`. Campos sensibles (`costo_usd`, márgenes, reportes administrativos) se filtran estrictamente en backend para cualquier rol distinto de `admin`.
 7. **Imágenes WebP sin depender de `ext-gd`:** El frontend redimensiona y convierte a WebP vía Canvas (`160px` miniatura y `600px` ficha en `frontend/src/shared/utils/imageWebp.ts`) y `WebpImageProcessor` valida MIME/bytes reales en servidor (usando `ext-gd` automáticamente si está presente), guardando archivos en `backend/public/uploads/`.
 
-## 2. Decisiones de UI / UX Aprobadas
+## 2. Decisiones de UI / UX Aprobadas (Mostra v2 — 2026-12-28)
 
-- **Sistema de diseño oficial (DMR Stack):** Se adopta la skill global `~/.gemini/config/skills/dmr-stack-design/` (multiplataforma: `web-app`, `pos-kiosk`, `mobile`; copia duplicada eliminada de `frontend/.antigravity/`). Mostra opera en `MODE: CLIENT` (marca blanca), `web-app` + `pos-kiosk` (React 19 + Vite + Tailwind CSS v4) y `THEME: light` inicial con selector `dark` en vivo persistido en `localStorage` (`pos_core_theme`). Las fuentes `Plus Jakarta Sans Variable` y `JetBrains Mono Variable` se empaquetan localmente (`@fontsource-variable/*`) para operación offline en LAN. Todos los colores, radios web (`4/6/8/12/16px`) y sombra flotante teñida con `#0A1136` se centralizan en `frontend/src/index.css` (regla **85/12/3**, bordes `1px` antes que sombras, cero hexadecimales o colores por defecto en JSX). `LoginScreen` usa panel `hero` (`#0A1136` + acentos `#26D3B4` con tinta `#0A1136`); `AppShell` resalta el destino activo con indicador lateral `#26D3B4`; las tablas de gestión se transforman en `DataCard` de 3 zonas en `< 640px`. La firma `Desarrollado por DMR Stack` se muestra únicamente en superficies de sistema (Login, Acerca de / Diagnóstico).
-- **Barra superior discreta de telemetría:** Siempre visible (`TelemetryTopBar`, superficie neutra con borde `1px`) con terminal activa, selector Detal/Mayor, Tasa BCV vigente, estado de conexión LAN y estado de la impresora (con recuperación de errores sin perder el carrito).
-- **Layout de pantalla de ventas:** Diseño fijo de **2 columnas** en escritorio (`>= 1024px`, pensado para `1024×768` y `1366×768`) sin scroll vertical en la zona de totales ni en el botón de cobrar; en `< 1024px` alterna entre pestañas táctiles `Catálogo` / `Ticket`.
-- **Operación _Keyboard-First_ y táctil:** El foco retorna automáticamente al escáner con `:focus-visible` visible (`#26D3B4`) y áreas táctiles amplias sin depender de `hover`. Atajos estándar: `F1` (Ayuda contextual), `F2` (Buscar/Escáner), `F4` (Detal/Mayor), `F6` (Ver Flujo), `F8` (Ticket en espera), `F10` (Cobrar), `Esc` (Cancelar/Cerrar modal).
-- **Ayuda interactiva offline en 3 capas:** `HelpDrawer` (`F1` / botón `?`) + tours spotlight con `driver.js` (`useGuidedTour`, `data-tour`) + `HelpTip` inline vía `createPortal`, respaldados por un catálogo único (`frontend/src/shared/help/catalog.ts`) reutilizable por el futuro chatbot (Fase 10).
-- **Jerarquía monetaria y microcopy:** Totales en **USD** y **Bs** siempre claramente diferenciados con `tabular-nums` sin mezclar divisas en arqueos ni cierres. Microcopy en español en tipo oración, acciones concretas y estados completos (`loading`, `empty`, `error`) mediante bloques reutilizables en `frontend/src/shared/components/`.
+- **Sistema de diseño oficial (DMR Stack v2 — Operate & UX):** Especificación completa en [`docs/DESIGN_V2.md`](docs/DESIGN_V2.md), 15 pantallas aprobadas en PNG en [`docs/disenos-v2/`](docs/disenos-v2/) y proyecto editable en Stitch (`https://stitch.google.com/projects/2981605341500001345`).
+- **Solo modo claro (decisión cerrada):** No se implementará modo oscuro. El sistema opera exclusivamente en **`THEME: light`** (`--bg-canvas: #F8F9FA`, `--bg-chrome: #EAEEF4`, `--bg-surface: #FFFFFF`, Navy `#0A1136`, Teal `#008BA5`, Mint `#26D3B4` con tinta `#0A1136`). Fuentes `Plus Jakarta Sans` y `JetBrains Mono` (`tabular-nums`) empaquetadas en local (`@fontsource-variable/*`).
+- **Marca blanca real (logo por tienda + badge discreto Mostra):** Cada tienda configurada muestra su propio **logo** (WebP/PNG/JPG desde `configuraciones` / `backend/public/uploads/`, con monograma automático si no existe) y **nombre comercial** en Login, Selector de modo, Caja, Gestión y tickets. **`Mostra`** aparece como badge discreto (`Mostra · Punto de venta`). `Desarrollado por DMR Stack` solo en Login, Asistente de primera vez y Acerca de / Diagnóstico.
+- **Dos experiencias separadas (1 backend, 2 rutas):**
+  - `/configurar`: Asistente de primera vez (5 pasos: *Datos del negocio + logo*, *Tasa BCV e impuestos*, *Admin y caja*, *Impresora opcional*, *Productos opcional*). Se bloquea permanentemente una vez completado.
+  - `/login`: Split screen Navy con logo/nombre de la tienda, badge discreto `Mostra`, cambio rápido por PIN y firma `Desarrollado por DMR Stack`.
+  - `/elegir-modo`: Solo para **`admin`** (el **`cajero`** aterriza directo en `/caja`). Permite abrir `/caja` y `/gestion` en pestañas distintas en tiempo real.
+  - `/caja`: **POS Opción A** (`1366×768` / `1024×768` sin scroll en totales ni CTA): grilla 3×3 con miniaturas (`object-contain` sobre `#F1F5F9`), **clic derecho / mantener presionado** para abrir modal de foto ampliada + precios Detal/Mayor, alertas no bloqueantes (`Por agotarse`, `Sin existencia`), modal de **Cobro Mixto (`F8`)** con 7 métodos VE, IGTF 3% dinámico solo sobre divisas y sugerencia de vuelto mixto, y modal de cierre **Venta Emitida** (vista previa `POS-80C` 80 mm).
+  - `/gestion/*`: Sidebar fija `#EAEEF4` agrupada (*Operación*, *Inventario*, *Comercial*, *Sistema*), enlace `Abrir Caja (POS)`, topbar con indicador `● En vivo` y `BCV`, y pantallas: `Resumen en vivo`, `Cuadre de caja (Corte X / Cierre Z)`, `Ventas`, `Productos e inventario`, `Movimientos de inventario`, `Compras y proveedores`, `Clientes`, `Créditos y abonos`, `Reportes`, `Tasa BCV e impuestos` y `Configuración`.
+- **Roles activos en v2 (decisión cerrada):** **`cajero`** (solo `/caja`), **`admin`** (acceso total) y **`soporte`** (diagnóstico aislado activable por CLI). **No se usa el rol `supervisor` en el frontend v2** (el backend conserva compatibilidad de tabla/migraciones existentes).
+- **Atajos definitivos de Caja (decisión cerrada):** **`F2`** Buscar/Escáner, **`F4`** Cliente, **`F6`** En espera, **`F8`** Cobrar, **`F10`** Detal/Mayor, **`Esc`** Cancelar/Cerrar modal (`F1` opcional para ayuda contextual).
+- **Lenguaje venezolano cotidiano:** La UI evita tecnicismos contables: **`Movimientos de inventario`** (no *"Kardex"*), **`Créditos y abonos`** (no *"Cuentas por cobrar"*), **`Por agotarse` / `Sin existencia`** (no *"Stock bajo/negativo"*), **`Cuadre de caja (Corte X / Cierre Z)`** (no *"Arqueo"*), **`Código`** (no *"SKU"* solo). La BD mantiene sus nombres técnicos en español `snake_case`.
+- **Sincronización en tiempo real en LAN:** Endpoint ligero pendiente `GET /api/sistema/pulso` + hook `useLiveSync` (polling cada `4 s` en `/gestion` y al enfocar pestaña; `15 s` en `/caja` para detectar cambios de tasa BCV o impuestos sin interrumpir cobros).
+- **Reorganización del frontend (decisión cerrada):** El prototipo anterior ya fue renombrado a **`frontend-viejo/`** (solo lectura para reutilizar clientes API, `posMath.ts`, `changeSuggester.ts`, `imageWebp.ts`, formateadores). El nuevo producto real se construye desde cero en **`frontend/`**.
 
 ## 3. Estructura del Monorepo
 
@@ -32,10 +40,13 @@ pos-core/
 ├── Skills.md
 ├── docs/
 │   ├── assets/         # mostra-logo.png
+│   ├── disenos-v2/     # 15 pantallas PNG aprobadas desde Stitch (00- a 14-)
+│   ├── DESIGN_V2.md    # Especificación oficial DMR Stack v2 (solo claro + 10 leyes UX + glosario VE)
 │   ├── db_schema.md
 │   └── api_contract.md
 ├── backend/            # PHP 8.5 puro (Core, 12 módulos, Phinx, PHPUnit, bin/backup.php)
-├── frontend/           # React 19 + Vite 6 + Tailwind v4 + driver.js
+├── frontend-viejo/     # Pre-prototipo React anterior (solo referencia/reutilización)
+├── frontend/           # NUEVO Frontend v2 (React 19 + Vite + Tailwind v4, /caja y /gestion)
 └── print-agent/        # Agente local .NET 8 (VirtualSink /monitor, /escaner, RawSink) + server.php legacy
 ```
 

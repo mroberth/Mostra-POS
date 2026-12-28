@@ -1,3 +1,5 @@
+import type { ProductItem } from '../../shared/api/catalogApi';
+import type { CartLine, PaymentEntry, PriceMode } from '../../shared/api/salesApi';
 import {
   decAdd,
   decCompare,
@@ -9,8 +11,6 @@ import {
   decToUsd,
   decToVes,
 } from '../../shared/utils/decimal';
-import type { ProductItem } from '../catalog/types';
-import type { CartLine, PaymentEntry, PriceMode } from './types';
 
 export interface CalculatedLine {
   product: ProductItem;

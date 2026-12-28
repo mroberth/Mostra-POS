@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type ScannerConnectionState = 'connecting' | 'connected' | 'disconnected';
-
 export type ScannerSource = 'hid' | 'virtual';
 
 export interface BarcodeScanMeta {
@@ -12,34 +11,12 @@ export interface BarcodeScanMeta {
 }
 
 export interface UseBarcodeScannerOptions {
-  /**
-   * Callback unificado para ambas fuentes (escáner físico HID y WebSocket virtual).
-   */
   onScan: (codigo: string, meta: BarcodeScanMeta) => void;
-  /**
-   * Si es false, ignora las ráfagas HID (por ejemplo, cuando hay un modal de cobro abierto).
-   * La conexión WebSocket se mantiene viva para no perder estado en la barra superior.
-   */
   enabled?: boolean;
-  /**
-   * Permite deshabilitar completamente el listener WebSocket.
-   */
   enableWebSocket?: boolean;
-  /**
-   * URL base del agente local (http://127.0.0.1:9100 por defecto).
-   */
   agentUrl?: string;
-  /**
-   * Intervalo máximo en ms entre teclas para considerar la secuencia una ráfaga HID.
-   */
   maxKeyIntervalMs?: number;
-  /**
-   * Longitud mínima del código para disparar lectura HID.
-   */
   minLength?: number;
-  /**
-   * Callback opcional cuando cambia el estado del WebSocket del escáner.
-   */
   onStatusChange?: (status: ScannerConnectionState) => void;
 }
 
@@ -136,19 +113,11 @@ export function useBarcodeScanner({
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!enabledRef.current) {
+      if (!enabledRef.current || event.ctrlKey || event.altKey || event.metaKey) {
         reset();
         return;
       }
 
-      // Ignorar combinaciones con Ctrl/Alt/Meta (atajos de navegador/POS)
-      if (event.ctrlKey || event.altKey || event.metaKey) {
-        reset();
-        return;
-      }
-
-      // No interferir cuando el usuario escribe en inputs normales
-      // ni duplicar lecturas cuando el foco ya está en el input del escáner
       if (isEditableElement(event.target)) {
         reset();
         return;
@@ -270,8 +239,7 @@ export function useBarcodeScanner({
       });
 
       socket.addEventListener('error', () => {
-        if (disposed) return;
-        // 'close' se disparará enseguida y gestionará la reconexión
+        // 'close' gestionará la reconexión
       });
     };
 

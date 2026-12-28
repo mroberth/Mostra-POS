@@ -98,6 +98,7 @@ require_once $rootDir . '/src/Modules/Receivables/Routes.php';
 require_once $rootDir . '/src/Modules/Purchases/Routes.php';
 require_once $rootDir . '/src/Modules/Fiscal/Routes.php';
 require_once $rootDir . '/src/Modules/Diagnostics/Routes.php';
+require_once $rootDir . '/src/Modules/System/Routes.php';
 
 $router = new Router();
 $router
@@ -122,6 +123,7 @@ $router->get('/api/health', 'healthCheckController');
 \PosCore\Modules\Purchases\registerPurchasesRoutes($router);
 \PosCore\Modules\Fiscal\registerFiscalRoutes($router);
 \PosCore\Modules\Diagnostics\registerDiagnosticsRoutes($router);
+\PosCore\Modules\System\registerSystemRoutes($router);
 
 try {
     $router->dispatch(Request::fromGlobals());
