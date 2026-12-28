@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace PosCore\Modules\Customers;
 
+use InvalidArgumentException;
 use PDO;
 use PosCore\Core\Audit\AuditLogger;
 use PosCore\Core\Exceptions\DomainException;
 use PosCore\Core\Exceptions\NotFoundException;
 use PosCore\Core\Exceptions\ValidationException;
+use PosCore\Core\Text\PhoneVe;
 use Throwable;
 
 final class CustomerService
@@ -106,6 +108,19 @@ final class CustomerService
             );
         }
 
+        if ($data['telefono'] !== null) {
+            $owner = $this->customerRepo->findPhoneOwner((string) $data['telefono']);
+            if ($owner !== null) {
+                throw new DomainException(
+                    $owner === 'proveedor'
+                        ? 'Ese número de teléfono ya está registrado en un proveedor.'
+                        : 'Ya existe un cliente registrado con ese número de teléfono.',
+                    409,
+                    'DUPLICATE_PHONE',
+                );
+            }
+        }
+
         $this->pdo->beginTransaction();
         try {
             $id = $this->customerRepo->create($data);
@@ -151,6 +166,19 @@ final class CustomerService
                 409,
                 'DUPLICATE_CUSTOMER_DOCUMENT',
             );
+        }
+
+        if ($data['telefono'] !== null) {
+            $owner = $this->customerRepo->findPhoneOwner((string) $data['telefono'], excludeCustomerId: $id);
+            if ($owner !== null) {
+                throw new DomainException(
+                    $owner === 'proveedor'
+                        ? 'Ese número de teléfono ya está registrado en un proveedor.'
+                        : 'Ya existe otro cliente registrado con ese número de teléfono.',
+                    409,
+                    'DUPLICATE_PHONE',
+                );
+            }
         }
 
         $this->pdo->beginTransaction();
@@ -199,7 +227,15 @@ final class CustomerService
         $phoneRaw = array_key_exists('telefono', $payload)
             ? trim((string) ($payload['telefono'] ?? ''))
             : (string) ($existing['telefono'] ?? '');
-        $phone = $phoneRaw !== '' ? $phoneRaw : null;
+        $phone = null;
+        $phoneError = null;
+        if ($phoneRaw !== '') {
+            try {
+                $phone = PhoneVe::normalizeOptional($phoneRaw);
+            } catch (InvalidArgumentException $e) {
+                $phoneError = $e->getMessage();
+            }
+        }
 
         $emailRaw = array_key_exists('correo', $payload)
             ? trim((string) ($payload['correo'] ?? ''))
@@ -225,8 +261,8 @@ final class CustomerService
         if ($name === '' || mb_strlen($name) > 160) {
             $errors['nombre'] = 'El nombre o razon social es obligatorio (maximo 160 caracteres).';
         }
-        if ($phone !== null && mb_strlen($phone) > 30) {
-            $errors['telefono'] = 'El telefono no puede exceder 30 caracteres.';
+        if ($phoneError !== null) {
+            $errors['telefono'] = $phoneError;
         }
         if ($email !== null && (mb_strlen($email) > 120 || filter_var($email, FILTER_VALIDATE_EMAIL) === false)) {
             $errors['correo'] = 'Ingresa un correo electronico valido.';

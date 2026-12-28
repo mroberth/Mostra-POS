@@ -3,31 +3,44 @@ import {
   Button,
   DataCard,
   DataTable,
+  DocumentField,
+  formatVePhoneDisplay,
   InputField,
   MetricCard,
   Modal,
+  packVePhone,
+  PhoneVeField,
   PlusIcon,
+  ProductThumb,
   SearchIcon,
   SelectField,
   StatusBadge,
   TrashIcon,
   useToast,
+  validateOptionalVePhone,
   type DataTableColumn,
+  type DocumentType,
+  type VePhonePrefix,
 } from '../../design-system';
-import { catalogApi, type ProductItem } from '../../shared/api/catalogApi';
-import { ApiClientError } from '../../shared/api/client';
+import { catalogApi, type CategoryItem, type ProductItem } from '../../shared/api/catalogApi';
+import { ApiClientError, resolveMediaUrl } from '../../shared/api/client';
 import {
   purchasesApi,
   type PurchaseSummaryItem,
   type SupplierItem,
 } from '../../shared/api/purchasesApi';
-import { decAdd, decIsPositive } from '../../shared/utils/decimal';
-import { formatDateVE, parseFlexibleDecimalInput } from '../../shared/utils/localeVe';
+import { decAdd, decIsPositive, decMul } from '../../shared/utils/decimal';
+import {
+  formatDateVE,
+  formatQtyDisplay,
+  parseFlexibleDecimalInput,
+} from '../../shared/utils/localeVe';
 import { formatUSD, formatVES } from '../../shared/utils/money';
 import { GestionLayout } from './GestionLayout';
+import { ProductSearchPicker } from './ProductSearchPicker';
 
 interface DraftPurchaseLine {
-  producto_id: string;
+  product: ProductItem;
   cantidad: string;
   costo_unitario_usd: string;
 }
@@ -40,7 +53,7 @@ export function ComprasProveedoresPage() {
   const { notify } = useToast();
   const [purchases, setPurchases] = useState<PurchaseSummaryItem[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierItem[]>([]);
-  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -51,31 +64,30 @@ export function ComprasProveedoresPage() {
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [updateCost, setUpdateCost] = useState(true);
-  const [draftLines, setDraftLines] = useState<DraftPurchaseLine[]>([
-    { producto_id: '', cantidad: '1', costo_unitario_usd: '' },
-  ]);
+  const [draftLines, setDraftLines] = useState<DraftPurchaseLine[]>([]);
   const [savingPurchase, setSavingPurchase] = useState(false);
 
   // Modal proveedores
   const [suppliersModalOpen, setSuppliersModalOpen] = useState(false);
-  const [supDocType, setSupDocType] = useState<'J' | 'G' | 'V' | 'E' | 'P'>('J');
+  const [supDocType, setSupDocType] = useState<DocumentType>('J');
   const [supDocNum, setSupDocNum] = useState('');
   const [supName, setSupName] = useState('');
-  const [supPhone, setSupPhone] = useState('');
+  const [supPhonePrefix, setSupPhonePrefix] = useState<VePhonePrefix>('0412');
+  const [supPhoneNum, setSupPhoneNum] = useState('');
   const [savingSupplier, setSavingSupplier] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [pRes, sRes, prodRes] = await Promise.all([
+      const [pRes, sRes, catRes] = await Promise.all([
         purchasesApi.listPurchases(),
         purchasesApi.listSuppliers('', false),
-        catalogApi.listProducts({ activo: '1', limite: 200 }),
+        catalogApi.listCategories(false),
       ]);
       setPurchases(pRes.data);
       setSuppliers(sRes.data);
-      setProducts(prodRes.data.items);
+      setCategories(catRes.data);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'No se pudieron cargar las compras y proveedores.',
@@ -126,16 +138,24 @@ export function ComprasProveedoresPage() {
       return;
     }
 
+    if (draftLines.length === 0) {
+      notify({ variant: 'error', title: 'Agrega al menos un producto a la factura' });
+      return;
+    }
+
     const parsedItems = [];
     for (const line of draftLines) {
       const qty = parseFlexibleDecimalInput(line.cantidad, 3);
       const cost = parseFlexibleDecimalInput(line.costo_unitario_usd, 4);
-      if (!line.producto_id || qty === null || !decIsPositive(qty, 3) || cost === null) {
-        notify({ variant: 'error', title: 'Revisa los productos, cantidades y costos' });
+      if (qty === null || !decIsPositive(qty, 3) || cost === null) {
+        notify({
+          variant: 'error',
+          title: `Revisa la cantidad y el costo de "${line.product.nombre}"`,
+        });
         return;
       }
       parsedItems.push({
-        producto_id: Number(line.producto_id),
+        producto_id: line.product.id,
         cantidad: qty,
         costo_unitario_usd: cost,
       });
@@ -152,7 +172,7 @@ export function ComprasProveedoresPage() {
       });
       setPurchaseModalOpen(false);
       setInvoiceNumber('');
-      setDraftLines([{ producto_id: '', cantidad: '1', costo_unitario_usd: '' }]);
+      setDraftLines([]);
       notify({
         variant: 'success',
         title: 'Compra registrada',
@@ -177,18 +197,27 @@ export function ComprasProveedoresPage() {
       notify({ variant: 'error', title: 'RIF/documento y nombre son obligatorios' });
       return;
     }
+    const packedPhone = packVePhone(supPhonePrefix, supPhoneNum);
+    const phoneErr = validateOptionalVePhone(packedPhone);
+    if (phoneErr) {
+      notify({ variant: 'error', title: phoneErr });
+      return;
+    }
     setSavingSupplier(true);
     try {
       await purchasesApi.createSupplier({
         tipo_documento: supDocType,
-        numero_documento: supDocNum.replace(/\D/g, ''),
+        numero_documento:
+          supDocType === 'P'
+            ? supDocNum.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+            : supDocNum.replace(/\D/g, ''),
         nombre: supName.trim(),
-        telefono: supPhone.trim() || null,
+        telefono: packedPhone || null,
         activo: true,
       });
       setSupDocNum('');
       setSupName('');
-      setSupPhone('');
+      setSupPhoneNum('');
       notify({ variant: 'success', title: 'Proveedor guardado' });
       void loadData();
     } catch (err) {
@@ -392,86 +421,135 @@ export function ComprasProveedoresPage() {
             />
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-[13px] font-bold text-ink-primary">Productos recibidos</p>
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<PlusIcon size={14} />}
-                onClick={() =>
-                  setDraftLines((prev) => [
+          <div className="space-y-3">
+            <ProductSearchPicker
+              selectedProduct={null}
+              categories={categories}
+              label="Agregar productos recibidos"
+              autoFocus={false}
+              onSelect={(product) => {
+                if (!product) return;
+                setDraftLines((prev) => {
+                  const existingIdx = prev.findIndex((row) => row.product.id === product.id);
+                  if (existingIdx !== -1) {
+                    const currentQty =
+                      parseFlexibleDecimalInput(prev[existingIdx].cantidad, 3) ?? '0';
+                    const nextQty = decAdd(currentQty, '1', 3);
+                    return prev.map((row, i) =>
+                      i === existingIdx ? { ...row, cantidad: nextQty } : row,
+                    );
+                  }
+                  return [
                     ...prev,
-                    { producto_id: '', cantidad: '1', costo_unitario_usd: '' },
-                  ])
-                }
-              >
-                Agregar fila
-              </Button>
-            </div>
+                    {
+                      product,
+                      cantidad: '1',
+                      costo_unitario_usd: product.costo_usd ?? '',
+                    },
+                  ];
+                });
+              }}
+            />
 
-            {draftLines.map((line, idx) => (
-              <div
-                key={idx}
-                className="grid grid-cols-1 sm:grid-cols-[1fr_100px_130px_36px] gap-2 items-end"
-              >
-                <SelectField
-                  label={idx === 0 ? 'Producto' : undefined}
-                  value={line.producto_id}
-                  onChange={(e) =>
-                    setDraftLines((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, producto_id: e.target.value } : row,
-                      ),
-                    )
-                  }
-                >
-                  <option value="">Selecciona…</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.sku} · {p.nombre}
-                    </option>
-                  ))}
-                </SelectField>
-                <InputField
-                  label={idx === 0 ? 'Cant.' : undefined}
-                  mono
-                  inputMode="decimal"
-                  value={line.cantidad}
-                  onChange={(e) =>
-                    setDraftLines((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, cantidad: e.target.value } : row,
-                      ),
-                    )
-                  }
-                />
-                <InputField
-                  label={idx === 0 ? 'Costo USD c/u' : undefined}
-                  mono
-                  inputMode="decimal"
-                  value={line.costo_unitario_usd}
-                  onChange={(e) =>
-                    setDraftLines((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, costo_unitario_usd: e.target.value } : row,
-                      ),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  disabled={draftLines.length <= 1}
-                  onClick={() =>
-                    setDraftLines((prev) => prev.filter((_, i) => i !== idx))
-                  }
-                  aria-label="Quitar fila"
-                  className="h-10 w-9 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-ink-muted hover:bg-status-danger-bg hover:text-status-danger disabled:opacity-35 cursor-pointer"
-                >
-                  <TrashIcon size={16} />
-                </button>
+            {draftLines.length === 0 ? (
+              <div className="rounded-[var(--radius-lg)] border border-dashed border-border-strong bg-canvas/60 px-4 py-5 text-center text-[13px] text-ink-muted">
+                Busca o escanea productos arriba para ir agregándolos a la factura.
               </div>
-            ))}
+            ) : (
+              <div className="space-y-2">
+                {draftLines.map((line, idx) => {
+                  const qtyNum = parseFlexibleDecimalInput(line.cantidad, 3);
+                  const costNum = parseFlexibleDecimalInput(line.costo_unitario_usd, 4);
+                  const subtotal =
+                    qtyNum !== null && costNum !== null ? decMul(qtyNum, costNum, 2) : '0.00';
+                  return (
+                    <div
+                      key={line.product.id}
+                      className="rounded-[var(--radius-lg)] border border-border-subtle bg-canvas p-3 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_96px_124px_92px_36px] gap-2.5 items-end"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProductThumb
+                          src={resolveMediaUrl(
+                            line.product.ruta_imagen_miniatura ?? line.product.ruta_imagen_grande,
+                          )}
+                          alt={line.product.nombre}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-ink-primary truncate">
+                            {line.product.nombre}
+                          </p>
+                          <p className="text-[11px] font-mono text-ink-muted truncate tabular-nums">
+                            {line.product.sku} · Existencia: {formatQtyDisplay(line.product.stock_actual)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <InputField
+                        label="Cant."
+                        mono
+                        inputMode="decimal"
+                        value={line.cantidad}
+                        onChange={(e) =>
+                          setDraftLines((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, cantidad: e.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <InputField
+                        label="Costo USD"
+                        mono
+                        inputMode="decimal"
+                        value={line.costo_unitario_usd}
+                        onChange={(e) =>
+                          setDraftLines((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, costo_unitario_usd: e.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <div className="text-right pb-2">
+                        <p className="text-[11px] text-ink-muted">Subtotal</p>
+                        <p className="text-[13px] font-mono font-bold text-ink-primary tabular-nums">
+                          {formatUSD(subtotal)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftLines((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label={`Quitar ${line.product.nombre}`}
+                        title="Quitar producto"
+                        className="h-10 w-9 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-ink-muted hover:bg-status-danger-bg hover:text-status-danger cursor-pointer"
+                      >
+                        <TrashIcon size={16} />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-border-subtle bg-surface px-4 py-2.5 text-[13px] tabular-nums">
+                  <span className="font-medium text-ink-secondary">
+                    Total estimado ({draftLines.length}{' '}
+                    {draftLines.length === 1 ? 'producto' : 'productos'})
+                  </span>
+                  <span className="font-mono font-bold text-[15px] text-ink-primary">
+                    {formatUSD(
+                      draftLines.reduce((acc, row) => {
+                        const q = parseFlexibleDecimalInput(row.cantidad, 3);
+                        const c = parseFlexibleDecimalInput(row.costo_unitario_usd, 4);
+                        if (q === null || c === null) return acc;
+                        return decAdd(acc, decMul(q, c, 2), 2);
+                      }, '0.00'),
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           <label className="inline-flex items-center gap-2 text-[13px] cursor-pointer">
@@ -503,42 +581,30 @@ export function ComprasProveedoresPage() {
             className="rounded-[var(--radius-lg)] border border-border-subtle bg-canvas p-4 space-y-3"
           >
             <p className="text-[13px] font-bold text-ink-primary">Nuevo proveedor</p>
-            <div className="grid grid-cols-[90px_1fr] gap-2.5">
-              <SelectField
-                value={supDocType}
-                onChange={(e) =>
-                  setSupDocType(e.target.value as 'J' | 'G' | 'V' | 'E' | 'P')
-                }
-              >
-                <option value="J">J</option>
-                <option value="G">G</option>
-                <option value="V">V</option>
-                <option value="E">E</option>
-                <option value="P">P</option>
-              </SelectField>
-              <InputField
-                placeholder="Número RIF"
-                mono
-                value={supDocNum}
-                onChange={(e) => setSupDocNum(e.target.value)}
-              />
-            </div>
+            <DocumentField
+              docType={supDocType}
+              docNumber={supDocNum}
+              onDocTypeChange={setSupDocType}
+              onDocNumberChange={setSupDocNum}
+              docTypes={['J', 'G', 'V', 'E', 'P']}
+              numberLabel="Número de documento / RIF"
+              required
+            />
             <InputField
               placeholder="Razón social / Nombre"
               value={supName}
               onChange={(e) => setSupName(e.target.value)}
             />
-            <div className="flex gap-2.5">
-              <div className="flex-1">
-                <InputField
-                  placeholder="Teléfono (opcional)"
-                  mono
-                  value={supPhone}
-                  onChange={(e) => setSupPhone(e.target.value)}
-                />
-              </div>
+            <PhoneVeField
+              prefix={supPhonePrefix}
+              number={supPhoneNum}
+              onPrefixChange={setSupPhonePrefix}
+              onNumberChange={setSupPhoneNum}
+              label="Teléfono (opcional)"
+            />
+            <div className="flex justify-end">
               <Button type="submit" variant="primary" loading={savingSupplier}>
-                Guardar
+                Guardar proveedor
               </Button>
             </div>
           </form>
@@ -550,8 +616,8 @@ export function ComprasProveedoresPage() {
                   <p className="text-[14px] font-semibold text-ink-primary truncate">{s.nombre}</p>
                   <p className="text-[12px] font-mono text-ink-muted">{s.documento_completo}</p>
                 </div>
-                <span className="text-[12px] font-mono text-ink-secondary">
-                  {s.telefono || '—'}
+                <span className="text-[12px] font-mono text-ink-secondary tabular-nums">
+                  {formatVePhoneDisplay(s.telefono) || '—'}
                 </span>
               </li>
             ))}

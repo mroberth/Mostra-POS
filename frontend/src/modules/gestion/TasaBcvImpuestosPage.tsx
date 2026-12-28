@@ -14,6 +14,7 @@ import {
   type ExchangeRateItem,
   type TaxItem,
 } from '../../shared/api/settingsApi';
+import { decCompare, decIsPositive } from '../../shared/utils/decimal';
 import {
   formatDateVE,
   formatDecimalVE,
@@ -94,23 +95,40 @@ export function TasaBcvImpuestosPage() {
     }
   };
 
+  const parsedManualRate = parseFlexibleDecimalInput(manualRateInput, 4);
+  const isManualRateValid = parsedManualRate !== null && decIsPositive(parsedManualRate, 4);
+  const isSameAsActiveRate =
+    isManualRateValid &&
+    activeRate?.tasa_ves != null &&
+    decCompare(parsedManualRate, activeRate.tasa_ves, 4) === 0;
+  const canSaveManualRate = isManualRateValid && !isSameAsActiveRate && !savingRate;
+
   const handleSaveManualRate = async (event: FormEvent) => {
     event.preventDefault();
     if (savingRate) return;
-    const clean = parseFlexibleDecimalInput(manualRateInput, 4);
-    if (clean === null || Number(clean) <= 0) {
+    if (!isManualRateValid || parsedManualRate === null) {
       notify({ variant: 'error', title: 'Ingresa una tasa BCV válida mayor a 0' });
+      return;
+    }
+    if (isSameAsActiveRate) {
+      notify({
+        variant: 'info',
+        title: 'La tasa ya está aplicada',
+        description: `${formatRateBCV(parsedManualRate)} ya es la tasa vigente en las cajas.`,
+      });
       return;
     }
 
     setSavingRate(true);
     try {
       const today = new Date().toISOString().slice(0, 10);
-      await settingsApi.registerManualRate(clean, today, 'USD');
+      const res = await settingsApi.registerManualRate(parsedManualRate, today, 'USD');
       notify({
-        variant: 'success',
-        title: 'Tasa aplicada a las cajas',
-        description: `${formatRateBCV(clean)} por 1 USD.`,
+        variant: res.data.sin_cambios ? 'info' : 'success',
+        title: res.data.sin_cambios
+          ? 'La tasa ya estaba aplicada'
+          : 'Tasa aplicada a las cajas',
+        description: `${formatRateBCV(res.data.tasa_ves)} por 1 USD.`,
       });
       void loadData();
     } catch (err) {
@@ -220,6 +238,11 @@ export function TasaBcvImpuestosPage() {
                   inputMode="decimal"
                   value={manualRateInput}
                   onChange={(e) => setManualRateInput(e.target.value)}
+                  hint={
+                    isSameAsActiveRate
+                      ? 'Esta tasa ya está vigente en las cajas. Modifica el valor para aplicar una nueva.'
+                      : undefined
+                  }
                   rightAdornment={
                     <span className="text-[12px] font-mono text-ink-muted">Bs. / USD</span>
                   }
@@ -236,8 +259,14 @@ export function TasaBcvImpuestosPage() {
                   >
                     Consultar BCV ahora
                   </Button>
-                  <Button type="submit" variant="primary" size="pos" loading={savingRate}>
-                    Guardar y aplicar a cajas
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="pos"
+                    loading={savingRate}
+                    disabled={!canSaveManualRate}
+                  >
+                    {isSameAsActiveRate ? 'Tasa ya aplicada' : 'Guardar y aplicar a cajas'}
                   </Button>
                 </div>
               </form>

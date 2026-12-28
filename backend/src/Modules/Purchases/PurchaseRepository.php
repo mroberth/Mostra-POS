@@ -56,6 +56,46 @@ final class PurchaseRepository
     }
 
     /**
+     * Verifica si un teléfono ya está registrado en proveedores o clientes.
+     *
+     * @return 'proveedor'|'cliente'|null
+     */
+    public function findPhoneOwner(string $packedPhone, ?int $excludeSupplierId = null): ?string
+    {
+        try {
+            if ($excludeSupplierId !== null) {
+                $stmt = $this->pdo->prepare(
+                    'SELECT 1 FROM proveedores WHERE telefono = :tel AND id <> :exclude_id LIMIT 1',
+                );
+                $stmt->execute([
+                    ':tel' => $packedPhone,
+                    ':exclude_id' => $excludeSupplierId,
+                ]);
+            } else {
+                $stmt = $this->pdo->prepare(
+                    'SELECT 1 FROM proveedores WHERE telefono = :tel LIMIT 1',
+                );
+                $stmt->execute([':tel' => $packedPhone]);
+            }
+            if ($stmt->fetchColumn() !== false) {
+                return 'proveedor';
+            }
+
+            $custStmt = $this->pdo->prepare(
+                'SELECT 1 FROM clientes WHERE telefono = :tel LIMIT 1',
+            );
+            $custStmt->execute([':tel' => $packedPhone]);
+            if ($custStmt->fetchColumn() !== false) {
+                return 'cliente';
+            }
+
+            return null;
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error verificando teléfono del proveedor.', previous: $e);
+        }
+    }
+
+    /**
      * @param array<string, mixed> $data
      */
     public function createSupplier(array $data): int
@@ -78,6 +118,13 @@ SQL);
             return (int) $this->pdo->lastInsertId();
         } catch (PDOException $e) {
             if (($e->errorInfo[1] ?? null) === 1062) {
+                if (str_contains($e->getMessage(), 'telefono')) {
+                    throw new DomainException(
+                        'Ese número de teléfono ya está registrado en otro proveedor.',
+                        409,
+                        'DUPLICATE_PHONE',
+                    );
+                }
                 throw new DomainException('Ya existe un proveedor con ese RIF/documento.', 409, 'DUPLICATE_SUPPLIER');
             }
             throw new RepositoryException('Error creando proveedor.', previous: $e);
@@ -115,6 +162,13 @@ SQL);
             ]);
         } catch (PDOException $e) {
             if (($e->errorInfo[1] ?? null) === 1062) {
+                if (str_contains($e->getMessage(), 'telefono')) {
+                    throw new DomainException(
+                        'Ese número de teléfono ya está registrado en otro proveedor.',
+                        409,
+                        'DUPLICATE_PHONE',
+                    );
+                }
                 throw new DomainException('Ya existe otro proveedor con ese RIF/documento.', 409, 'DUPLICATE_SUPPLIER');
             }
             throw new RepositoryException('Error actualizando proveedor.', previous: $e);

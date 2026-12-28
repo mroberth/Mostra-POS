@@ -25,7 +25,7 @@ Documento vivo que define la naturaleza del producto, las reglas del dominio com
 - **Impresión desacoplada (Adapter Pattern):**
   - El backend/frontend emite un contrato JSON estándar de documento.
   - **v1:** Impresoras térmicas no fiscales **POS-80C (80 mm, 42 columnas, ESC/POS)** + vista previa HTML/PDF, con tests que prohíben el truncado de montos largos.
-  - **v2 (preparado):** Agente local en Windows (**C# / .NET**) para puertos COM y SDKs de impresoras fiscales homologadas por el SENIAT (The Factory HKA / TFHKA) y apertura de cajón de dinero.
+  - **Agente local (`print-agent/`):** Agente en **C# / .NET 8 Minimal API** para impresoras térmicas `POS-80C`/58 mm (`RawSink`, `VirtualSink` `/monitor`, `/escaner`) e impresoras fiscales SENIAT (`FiscalSink` / TFHKA / Bixolon) con respaldo legacy PHP (`server.php`).
 
 ## 3. Arquitectura Técnica
 
@@ -48,16 +48,24 @@ Monolito Modular API REST + SPA en LAN:
 
 ## 4. Módulos del Sistema
 
-- `Settings`: Identidad del comercio, RIF, logo, impuestos y configuración general.
-- `Auth`: Usuarios, sesiones/tokens, roles (`admin`, `supervisor`, `cajero`) y auditoría.
+- `Settings`: Identidad del comercio, RIF, logo, impuestos, perfiles de rubro, respaldos y configuración general.
+- `Auth`: Usuarios, sesiones/tokens (`HMAC-SHA256`), roles activos en v2 (`admin`, `cajero` y `soporte` aislado por CLI; `supervisor` se conserva solo por compatibilidad de BD y no se expone en UI v2) y auditoría.
+- `System`: Endpoint ultraligero `GET /api/sistema/pulso` para sincronización en vivo sobre LAN (`useLiveSync`).
 - `Catalog`: Productos, categorías, códigos de barra, precios Detal/Mayor, búsqueda normalizada (`texto_busqueda`) e imágenes WebP en disco.
-- `ExchangeRates`: Tasa BCV vigente, historial inmutable, consulta automática y respaldo manual.
+- `Customers`: Clientes con `tipo_documento` (`V`/`E`/`J`/`G`/`P`) + `numero_documento`, búsqueda rápida y límites de crédito.
+- `ExchangeRates`: Tasa BCV vigente, historial inmutable deduplicado, consulta automática (`DolarApi` + respaldo `bcv.org.ve`) y respaldo manual.
 - `Sales`: Creación atómica de ventas, carrito, descuentos, tickets en espera y anulaciones.
-- `Payments`: Registro de pagos mixtos y vueltos separados por moneda (`VES` / `USD`).
-- `CashRegister`: Apertura de caja, corte parcial, _Ver Flujo_ en vivo y cierre (totales `VES` y `USD` estrictamente separados).
-- `Inventory`: Almacenes, entradas, salidas, traspasos, ajustes y kardex.
-- `Printing`: Contrato JSON de ticket, builders ESC/POS (42 cols) y adaptador hacia agente local.
-- `Reports`: Flujo detallado (1 fila/factura, solo Admin), ganancias y exportación CSV/XLSX/PDF.
+- `Quotes`: Presupuestos/cotizaciones convertibles a venta en 1 clic con tasa BCV actualizada.
+- `CreditNotes`: Devoluciones parciales y Notas de Crédito / Débito internas.
+- `Payments`: Registro de pagos mixtos y vueltos separados por moneda (`VES` / `USD`), catálogo de bancos VE y detección antiduplicado de referencia.
+- `CashRegister`: Apertura de caja, corte parcial, _Cuadre de caja_ en vivo, cierre ciego opcional y cierre atómico (`VES` y `USD` estrictamente separados).
+- `Inventory`: Almacenes, entradas, salidas, traspasos, ajustes y movimientos de inventario (`movimientos_inventario` inmutable).
+- `Receivables`: Créditos y abonos indexados a USD + retenciones IVA/ISLR recibidas.
+- `Purchases`: Proveedores (`tipo_documento` + `numero_documento`) y compras vinculadas a entradas de inventario.
+- `Fiscal`: Series sin saltos, Imprenta Digital, contingencia, libros fiscales, NC/ND/Guías y archivo histórico 10 años (`AES-256-GCM`).
+- `Printing`: Contrato JSON de ticket, builders ESC/POS (42 cols) y adaptador hacia `print-agent` .NET 8.
+- `Reports`: Flujo detallado (1 fila/factura, solo Admin), ganancias y exportación CSV/TXT.
+- `Diagnostics`: Consola y captura de errores en doble capa (JSONL + MariaDB) exclusiva del rol `soporte`.
 
 ## 5. Compatibilidad de Migración Futura
 

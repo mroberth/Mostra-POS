@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  ArrowRightIcon,
   Button,
   DataCard,
   DataTable,
@@ -11,7 +12,7 @@ import {
   useToast,
   type DataTableColumn,
 } from '../../design-system';
-import { catalogApi, type ProductItem } from '../../shared/api/catalogApi';
+import { catalogApi, type CategoryItem, type ProductItem } from '../../shared/api/catalogApi';
 import { ApiClientError } from '../../shared/api/client';
 import {
   inventoryApi,
@@ -19,13 +20,14 @@ import {
   type InventoryMovementType,
   type WarehouseItem,
 } from '../../shared/api/inventoryApi';
-import { decCompare, decIsPositive } from '../../shared/utils/decimal';
+import { decAdd, decCompare, decIsPositive, decSub } from '../../shared/utils/decimal';
 import {
   formatDateTimeVE,
   formatQtyDisplay,
   parseFlexibleDecimalInput,
 } from '../../shared/utils/localeVe';
 import { GestionLayout } from './GestionLayout';
+import { ProductSearchPicker } from './ProductSearchPicker';
 
 const MOVEMENT_META: Record<
   InventoryMovementType,
@@ -51,7 +53,7 @@ const PAGE_SIZE = 20;
 export function MovimientosPage() {
   const { notify } = useToast();
   const [warehouses, setWarehouses] = useState<WarehouseItem[]>([]);
-  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [rows, setRows] = useState<InventoryMovementItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -63,7 +65,7 @@ export function MovimientosPage() {
 
   // Modal registrar movimiento
   const [modalOpen, setModalOpen] = useState(false);
-  const [productId, setProductId] = useState('');
+  const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
   const [destWarehouseId, setDestWarehouseId] = useState('');
   const [movKind, setMovKind] = useState<
@@ -73,6 +75,8 @@ export function MovimientosPage() {
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const qtyInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,9 +89,9 @@ export function MovimientosPage() {
       })
       .catch(() => {});
     void catalogApi
-      .listProducts({ activo: '1', limite: 200, signal: controller.signal })
+      .listCategories(false, controller.signal)
       .then((res) => {
-        setProducts(res.data.items);
+        setCategories(res.data);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -134,7 +138,7 @@ export function MovimientosPage() {
     if (saving) return;
 
     const cleanQty = parseFlexibleDecimalInput(qty, 3);
-    if (!productId || !warehouseId) {
+    if (!selectedProduct || !warehouseId) {
       setFormError('Selecciona el producto y el depósito.');
       return;
     }
@@ -153,7 +157,7 @@ export function MovimientosPage() {
     try {
       if (movKind === 'traspaso') {
         await inventoryApi.transferStock({
-          producto_id: Number(productId),
+          producto_id: selectedProduct.id,
           almacen_origen_id: Number(warehouseId),
           almacen_destino_id: Number(destWarehouseId),
           cantidad: cleanQty,
@@ -161,7 +165,7 @@ export function MovimientosPage() {
         });
       } else if (movKind === 'ajuste') {
         await inventoryApi.registerMovement({
-          producto_id: Number(productId),
+          producto_id: selectedProduct.id,
           almacen_id: Number(warehouseId),
           tipo_movimiento: 'ajuste',
           cantidad_contada: cleanQty,
@@ -169,7 +173,7 @@ export function MovimientosPage() {
         });
       } else {
         await inventoryApi.registerMovement({
-          producto_id: Number(productId),
+          producto_id: selectedProduct.id,
           almacen_id: Number(warehouseId),
           tipo_movimiento: movKind,
           cantidad: cleanQty,
@@ -178,6 +182,7 @@ export function MovimientosPage() {
       }
 
       setModalOpen(false);
+      setSelectedProduct(null);
       setQty('');
       setNote('');
       notify({
@@ -339,6 +344,9 @@ export function MovimientosPage() {
             leftIcon={<PlusIcon size={16} />}
             onClick={() => {
               setFormError(null);
+              setSelectedProduct(null);
+              setQty('');
+              setNote('');
               setModalOpen(true);
             }}
           >
@@ -407,7 +415,7 @@ export function MovimientosPage() {
         onClose={() => setModalOpen(false)}
         title="Registrar movimiento de inventario"
         description="Ajusta existencias por entrada, salida, conteo físico o traspaso entre depósitos."
-        size="md"
+        size="lg"
         footer={
           <>
             <Button variant="ghost" onClick={() => setModalOpen(false)} disabled={saving}>
@@ -429,36 +437,35 @@ export function MovimientosPage() {
             </p>
           )}
 
-          <SelectField
-            label="Tipo de movimiento"
-            value={movKind}
-            onChange={(e) =>
-              setMovKind(
-                e.target.value as 'entrada_manual' | 'salida_manual' | 'ajuste' | 'traspaso',
-              )
-            }
-          >
-            <option value="entrada_manual">Entrada manual</option>
-            <option value="salida_manual">Salida manual</option>
-            <option value="ajuste">Ajuste de conteo (fijar existencia real)</option>
-            <option value="traspaso">Traspaso entre depósitos</option>
-          </SelectField>
-
-          <SelectField
-            label="Producto"
+          <ProductSearchPicker
+            selectedProduct={selectedProduct}
+            categories={categories}
             required
-            value={productId}
-            onChange={(e) => setProductId(e.target.value)}
-          >
-            <option value="">Selecciona un producto…</option>
-            {products.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                {p.sku} · {p.nombre} (Existencia: {formatQtyDisplay(p.stock_actual)})
-              </option>
-            ))}
-          </SelectField>
+            onSelect={(product) => {
+              setSelectedProduct(product);
+              setFormError(null);
+              if (product) {
+                window.setTimeout(() => qtyInputRef.current?.focus(), 40);
+              }
+            }}
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <SelectField
+              label="Tipo de movimiento"
+              value={movKind}
+              onChange={(e) =>
+                setMovKind(
+                  e.target.value as 'entrada_manual' | 'salida_manual' | 'ajuste' | 'traspaso',
+                )
+              }
+            >
+              <option value="entrada_manual">Entrada manual</option>
+              <option value="salida_manual">Salida manual</option>
+              <option value="ajuste">Ajuste de conteo (fijar existencia real)</option>
+              <option value="traspaso">Traspaso entre depósitos</option>
+            </SelectField>
+
             <SelectField
               label={movKind === 'traspaso' ? 'Depósito origen' : 'Depósito'}
               required
@@ -471,8 +478,10 @@ export function MovimientosPage() {
                 </option>
               ))}
             </SelectField>
+          </div>
 
-            {movKind === 'traspaso' ? (
+          <div className={movKind === 'traspaso' ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : ''}>
+            {movKind === 'traspaso' && (
               <SelectField
                 label="Depósito destino"
                 required
@@ -488,28 +497,58 @@ export function MovimientosPage() {
                     </option>
                   ))}
               </SelectField>
-            ) : (
-              <InputField
-                label={movKind === 'ajuste' ? 'Existencia contada' : 'Cantidad'}
-                required
-                mono
-                inputMode="decimal"
-                value={qty}
-                onChange={(e) => setQty(e.target.value)}
-              />
             )}
-          </div>
 
-          {movKind === 'traspaso' && (
             <InputField
-              label="Cantidad a traspasar"
+              ref={qtyInputRef}
+              label={
+                movKind === 'ajuste'
+                  ? 'Existencia contada'
+                  : movKind === 'traspaso'
+                    ? 'Cantidad a traspasar'
+                    : 'Cantidad'
+              }
               required
               mono
               inputMode="decimal"
+              placeholder={selectedProduct?.permite_cantidad_decimal ? 'ej. 2,500' : 'ej. 10'}
               value={qty}
               onChange={(e) => setQty(e.target.value)}
             />
-          )}
+          </div>
+
+          {/* Vista previa en vivo del saldo proyectado */}
+          {(() => {
+            if (!selectedProduct) return null;
+            const parsedQty = parseFlexibleDecimalInput(qty, 3);
+            if (parsedQty === null) return null;
+            const currentStock = selectedProduct.stock_actual || '0';
+            let projected: string;
+            if (movKind === 'entrada_manual') {
+              projected = decAdd(currentStock, parsedQty, 3);
+            } else if (movKind === 'salida_manual' || movKind === 'traspaso') {
+              projected = decSub(currentStock, parsedQty, 3);
+            } else {
+              projected = parsedQty;
+            }
+            const willBeEmpty = decCompare(projected, '0', 3) <= 0;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border-subtle bg-canvas px-3.5 py-2.5 text-[13px] tabular-nums">
+                <span className="text-ink-secondary">
+                  {movKind === 'traspaso'
+                    ? 'Saldo en depósito origen:'
+                    : 'Existencia proyectada:'}
+                </span>
+                <span className="inline-flex items-center gap-2 font-mono font-bold">
+                  <span className="text-ink-secondary">{formatQtyDisplay(currentStock)}</span>
+                  <ArrowRightIcon size={14} className="text-ink-muted" />
+                  <span className={willBeEmpty ? 'text-status-danger' : 'text-status-success'}>
+                    {formatQtyDisplay(projected)} {selectedProduct.unidad_medida || 'UND'}
+                  </span>
+                </span>
+              </div>
+            );
+          })()}
 
           <InputField
             label="Motivo / Referencia"

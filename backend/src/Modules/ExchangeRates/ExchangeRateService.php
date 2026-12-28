@@ -201,6 +201,7 @@ final class ExchangeRateService
             effectiveDate: $effectiveDate,
             actor: $actor,
             ip: $ip,
+            skipIfUnchanged: true,
         );
     }
 

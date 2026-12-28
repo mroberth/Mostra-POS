@@ -30,15 +30,15 @@ Antes de tomar cualquier tarea de este archivo:
 | Fase 1 | Módulos base (Settings, Auth, BCV, Catalog) | — | ✅ Completada |
 | Fase 2 | Núcleo de ventas, pagos mixtos y caja | — | ✅ Completada |
 | Fase 3 | Kardex, reportes admin y `print-agent` .NET 8 | — | ✅ Completada |
-| **Fase 4** | **Ayuda interactiva y educación contextual** | **P0 (Actual)** | 🔧 En progreso (7/8) |
+| Fase 4 | Ayuda interactiva y educación contextual | P1 | 🔧 En progreso (7/8 · en `frontend-viejo/`) |
 | Fase 5 | Quick wins operativos para Venezuela | P1 | ✅ Completada (7/7) |
 | Fase 6 | Personalización marca blanca y diferenciación | P2 | ✅ Completada (4/4) |
 | Fase 7 | Gestión comercial extendida | P2 | ✅ Completada (4/4) |
 | Fase 8 | Cumplimiento fiscal SENIAT (meta: antes del 19/04/2027) | P1 / Legal | ✅ Completada (7/7) |
-| Fase 9 | Migración desde uniCenta oPOS y *Shadow Run* | P2 | ⏳ Pendiente |
+| Fase 9 | Migración desde uniCenta oPOS y *Shadow Run* | P2 | ✅ Completada (2/2) |
 | Fase 10 | Asistente / Chatbot guiado (local → híbrido) | P3 | ⏸️ Pospuesta |
 | Fase 11 | Diagnóstico y observabilidad del desarrollador (rol `soporte`) | P1 / DevOps | ✅ Completada (5/5) |
-| **Fase 12** | **Mostra v2 — Nuevo Frontend (`/caja` y `/gestion`)** | **P0 (Actual)** | 🔧 En progreso (Fase 1/4) |
+| **Fase 12** | **Mostra v2 — Nuevo Frontend (`/caja` y `/gestion`)** | **P0 (Actual)** | 🔧 En cierre (`V2-01`–`V2-17` ✅, `V2-18` ⏳) |
 
 ---
 

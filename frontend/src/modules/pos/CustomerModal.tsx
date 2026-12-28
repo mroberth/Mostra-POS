@@ -2,13 +2,18 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   Button,
   CheckIcon,
+  DocumentField,
+  formatVePhoneDisplay,
   InputField,
   Modal,
+  packVePhone,
+  PhoneVeField,
   PlusIcon,
   SearchIcon,
-  SelectField,
   StateView,
   UserIcon,
+  validateOptionalVePhone,
+  type VePhonePrefix,
 } from '../../design-system';
 import { ApiClientError } from '../../shared/api/client';
 import {
@@ -23,8 +28,6 @@ export interface CustomerModalProps {
   onSelect: (customer: CustomerItem | null) => void;
   onClose: () => void;
 }
-
-const DOC_TYPES: DocumentType[] = ['V', 'E', 'J', 'G', 'P'];
 
 export function CustomerModal({
   open,
@@ -42,7 +45,8 @@ export function CustomerModal({
   const [docType, setDocType] = useState<DocumentType>('V');
   const [docNumber, setDocNumber] = useState('');
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phonePrefix, setPhonePrefix] = useState<VePhonePrefix>('0412');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [address, setAddress] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -55,7 +59,8 @@ export function CustomerModal({
     setDocType('V');
     setDocNumber('');
     setName('');
-    setPhone('');
+    setPhonePrefix('0412');
+    setPhoneNumber('');
     setAddress('');
   }, [open]);
 
@@ -91,7 +96,10 @@ export function CustomerModal({
     event.preventDefault();
     if (saving) return;
 
-    const cleanDoc = docNumber.replace(/\D/g, '');
+    const cleanDoc =
+      docType === 'P'
+        ? docNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+        : docNumber.replace(/\D/g, '');
     const cleanName = name.trim();
     if (!cleanDoc) {
       setFormError('Ingresa el número de cédula o RIF.');
@@ -99,6 +107,13 @@ export function CustomerModal({
     }
     if (!cleanName) {
       setFormError('Ingresa el nombre o razón social del cliente.');
+      return;
+    }
+
+    const packedPhone = packVePhone(phonePrefix, phoneNumber);
+    const phoneErr = validateOptionalVePhone(packedPhone);
+    if (phoneErr) {
+      setFormError(phoneErr);
       return;
     }
 
@@ -110,7 +125,7 @@ export function CustomerModal({
         tipo_documento: docType,
         numero_documento: cleanDoc,
         nombre: cleanName,
-        telefono: phone.trim() || null,
+        telefono: packedPhone || null,
         correo: null,
         direccion: address.trim() || null,
       });
@@ -226,7 +241,7 @@ export function CustomerModal({
                           </p>
                           <p className="text-[12px] font-mono text-ink-muted tabular-nums truncate">
                             {customer.documento_completo}
-                            {customer.telefono ? ` · ${customer.telefono}` : ''}
+                            {customer.telefono ? ` · ${formatVePhoneDisplay(customer.telefono)}` : ''}
                           </p>
                         </div>
                       </div>
@@ -256,30 +271,15 @@ export function CustomerModal({
             </p>
           )}
 
-          <div className="grid grid-cols-[110px_1fr] gap-3">
-            <SelectField
-              label="Tipo"
-              value={docType}
-              onChange={(e) => setDocType(e.target.value as DocumentType)}
-            >
-              {DOC_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </SelectField>
-
-            <InputField
-              label="Cédula o RIF"
-              required
-              mono
-              inputMode="numeric"
-              placeholder="ej. 18456789"
-              value={docNumber}
-              onChange={(e) => setDocNumber(e.target.value.replace(/\D/g, '').slice(0, 15))}
-              autoFocus
-            />
-          </div>
+          <DocumentField
+            docType={docType}
+            docNumber={docNumber}
+            onDocTypeChange={setDocType}
+            onDocNumberChange={setDocNumber}
+            numberLabel="Cédula o RIF"
+            required
+            autoFocus
+          />
 
           <InputField
             label="Nombre o razón social"
@@ -289,12 +289,12 @@ export function CustomerModal({
             onChange={(e) => setName(e.target.value)}
           />
 
-          <InputField
+          <PhoneVeField
+            prefix={phonePrefix}
+            number={phoneNumber}
+            onPrefixChange={setPhonePrefix}
+            onNumberChange={setPhoneNumber}
             label="Teléfono (opcional)"
-            mono
-            placeholder="0414-5551234"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
           />
 
           <InputField

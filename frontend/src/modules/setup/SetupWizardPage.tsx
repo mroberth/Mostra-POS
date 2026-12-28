@@ -12,11 +12,21 @@ import {
   Button,
   CheckIcon,
   DmrAttribution,
+  DocumentField,
+  formatVePhoneDisplay,
   ImageIcon,
   InputField,
+  joinDocumentString,
+  packVePhone,
+  PhoneVeField,
+  splitDocumentString,
+  splitVePhone,
   StatusBadge,
   StoreMark,
   useToast,
+  validateOptionalVePhone,
+  type DocumentType,
+  type VePhonePrefix,
 } from '../../design-system';
 import { ApiClientError, resolveMediaUrl } from '../../shared/api/client';
 import { settingsApi } from '../../shared/api/settingsApi';
@@ -77,13 +87,14 @@ function validateStep1(state: Step1FormState): Step1Errors {
     errors.nombreComercial = 'No puede exceder 120 caracteres.';
   }
 
-  const rif = state.rif.trim();
-  if (rif && !/^[VEJGP]-?\d{6,9}-?\d?$/i.test(rif)) {
-    errors.rif = 'Formato esperado: J-12345678-9, V-12345678 o G-20000000-0.';
+  const rifParts = splitDocumentString(state.rif, 'J', { allowCheckDash: true });
+  if (rifParts.number && !/^[A-Z0-9]{6,12}(-\d)?$/i.test(rifParts.number)) {
+    errors.rif = 'Ingresa un número válido (ej. 12345678-9 o 12345678).';
   }
 
-  if (state.telefono.trim().length > 40) {
-    errors.telefono = 'El teléfono no puede exceder 40 caracteres.';
+  const phoneErr = validateOptionalVePhone(state.telefono);
+  if (phoneErr) {
+    errors.telefono = phoneErr;
   }
 
   if (state.direccionFiscal.trim().length > 255) {
@@ -151,6 +162,12 @@ export function SetupWizardPage() {
     return window.localStorage.getItem(SETUP_COMPLETED_KEY) === 'true';
   });
   const [form, setForm] = useState<Step1FormState>(() => loadInitialDraft(branding));
+  const [rifDocType, setRifDocType] = useState<DocumentType>(
+    () => splitDocumentString(loadInitialDraft(branding).rif, 'J', { allowCheckDash: true }).type,
+  );
+  const [phonePrefix, setPhonePrefix] = useState<VePhonePrefix>(
+    () => splitVePhone(loadInitialDraft(branding).telefono, '0412').prefix,
+  );
   const [errors, setErrors] = useState<Step1Errors>({});
   const [saving, setSaving] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -170,6 +187,15 @@ export function SetupWizardPage() {
       .getAll(controller.signal)
       .then((res) => {
         const vals = res.data.valores;
+        const loadedRif = typeof vals['comercio.rif'] === 'string' ? vals['comercio.rif'] : '';
+        if (loadedRif) {
+          setRifDocType(splitDocumentString(loadedRif, 'J', { allowCheckDash: true }).type);
+        }
+        const loadedPhone =
+          typeof vals['comercio.telefono'] === 'string' ? vals['comercio.telefono'] : '';
+        if (loadedPhone) {
+          setPhonePrefix(splitVePhone(loadedPhone, '0412').prefix);
+        }
         setForm((prev) => ({
           nombreComercial:
             typeof vals['comercio.nombre'] === 'string' && vals['comercio.nombre'].trim()
@@ -207,10 +233,12 @@ export function SetupWizardPage() {
     : localLogoPreviewUrl ?? resolveMediaUrl(branding.ruta_logo);
 
   const previewName = form.nombreComercial.trim() || 'Tu Comercio C.A.';
-  const previewRif = form.rif.trim() || 'J-12345678-9';
+  const rifParts = splitDocumentString(form.rif, rifDocType, { allowCheckDash: true });
+  const phoneParts = splitVePhone(form.telefono, phonePrefix);
+  const previewRif = joinDocumentString(rifDocType, rifParts.number) || 'J-12345678-9';
   const previewAddress =
     form.direccionFiscal.trim() || 'Av. 20 entre calles 32 y 33, Barquisimeto, Lara';
-  const previewPhone = form.telefono.trim() || '0414-5551234';
+  const previewPhone = formatVePhoneDisplay(form.telefono) || '0414-5551234';
   const previewFooter = form.pieTicket.trim() || 'Gracias por su compra · Vuelva pronto';
 
   const handleFieldChange = (field: keyof Step1FormState, value: string) => {
@@ -555,12 +583,19 @@ export function SetupWizardPage() {
                   error={errors.nombreComercial}
                 />
 
-                <InputField
-                  label="RIF"
-                  placeholder="J-12345678-9"
-                  mono
-                  value={form.rif}
-                  onChange={(e) => handleFieldChange('rif', e.target.value)}
+                <DocumentField
+                  docType={rifDocType}
+                  docNumber={rifParts.number}
+                  docTypes={['J', 'G', 'V', 'E', 'P']}
+                  numberLabel="RIF"
+                  allowCheckDash
+                  onDocTypeChange={(nextType: DocumentType) => {
+                    setRifDocType(nextType);
+                    handleFieldChange('rif', joinDocumentString(nextType, rifParts.number));
+                  }}
+                  onDocNumberChange={(nextNumber) => {
+                    handleFieldChange('rif', joinDocumentString(rifDocType, nextNumber));
+                  }}
                   error={errors.rif}
                 />
 
@@ -571,12 +606,16 @@ export function SetupWizardPage() {
                   onChange={(e) => handleFieldChange('razonSocial', e.target.value)}
                 />
 
-                <InputField
-                  label="Teléfono"
-                  placeholder="0414-5551234"
-                  mono
-                  value={form.telefono}
-                  onChange={(e) => handleFieldChange('telefono', e.target.value)}
+                <PhoneVeField
+                  prefix={phonePrefix}
+                  number={phoneParts.number}
+                  onPrefixChange={(nextPrefix) => {
+                    setPhonePrefix(nextPrefix);
+                    handleFieldChange('telefono', packVePhone(nextPrefix, phoneParts.number));
+                  }}
+                  onNumberChange={(nextNum) => {
+                    handleFieldChange('telefono', packVePhone(phonePrefix, nextNum));
+                  }}
                   error={errors.telefono}
                 />
 

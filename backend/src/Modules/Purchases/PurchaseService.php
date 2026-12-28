@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace PosCore\Modules\Purchases;
 
+use InvalidArgumentException;
 use PDO;
 use PosCore\Core\Audit\AuditLogger;
 use PosCore\Core\Exceptions\DomainException;
 use PosCore\Core\Exceptions\NotFoundException;
 use PosCore\Core\Exceptions\ValidationException;
 use PosCore\Core\Money\Decimal;
+use PosCore\Core\Text\PhoneVe;
 use PosCore\Modules\ExchangeRates\ExchangeRateRepository;
 use PosCore\Modules\Inventory\InventoryRepository;
 use Throwable;
@@ -42,6 +44,18 @@ final class PurchaseService
     public function createSupplier(array $payload, array $actor, string $ip): array
     {
         $data = self::validateSupplier($payload, null);
+        if ($data['telefono'] !== null) {
+            $owner = $this->purchaseRepo->findPhoneOwner((string) $data['telefono']);
+            if ($owner !== null) {
+                throw new DomainException(
+                    $owner === 'cliente'
+                        ? 'Ese número de teléfono ya está registrado en un cliente.'
+                        : 'Ya existe un proveedor registrado con ese número de teléfono.',
+                    409,
+                    'DUPLICATE_PHONE',
+                );
+            }
+        }
         $id = $this->purchaseRepo->createSupplier($data);
         $created = $this->purchaseRepo->findSupplierById($id);
         $this->auditLogger->record(
@@ -68,6 +82,18 @@ final class PurchaseService
             throw new NotFoundException('Proveedor no encontrado.');
         }
         $data = self::validateSupplier($payload, $existing);
+        if ($data['telefono'] !== null) {
+            $owner = $this->purchaseRepo->findPhoneOwner((string) $data['telefono'], excludeSupplierId: $id);
+            if ($owner !== null) {
+                throw new DomainException(
+                    $owner === 'cliente'
+                        ? 'Ese número de teléfono ya está registrado en un cliente.'
+                        : 'Ya existe otro proveedor registrado con ese número de teléfono.',
+                    409,
+                    'DUPLICATE_PHONE',
+                );
+            }
+        }
         $this->purchaseRepo->updateSupplier($id, $data);
         $updated = $this->purchaseRepo->findSupplierById($id);
         $this->auditLogger->record(
@@ -296,11 +322,23 @@ final class PurchaseService
             throw new ValidationException('La razon social o nombre del proveedor es obligatorio.');
         }
 
+        $phoneRaw = array_key_exists('telefono', $payload)
+            ? trim((string) ($payload['telefono'] ?? ''))
+            : (string) ($existing['telefono'] ?? '');
+        $phone = null;
+        if ($phoneRaw !== '') {
+            try {
+                $phone = PhoneVe::normalizeOptional($phoneRaw);
+            } catch (InvalidArgumentException $e) {
+                throw new ValidationException($e->getMessage(), ['telefono' => $e->getMessage()]);
+            }
+        }
+
         return [
             'tipo_documento' => $docType,
             'numero_documento' => strtoupper($docNumber),
             'nombre' => $name,
-            'telefono' => trim((string) ($payload['telefono'] ?? $existing['telefono'] ?? '')) ?: null,
+            'telefono' => $phone,
             'correo' => trim((string) ($payload['correo'] ?? $existing['correo'] ?? '')) ?: null,
             'direccion' => trim((string) ($payload['direccion'] ?? $existing['direccion'] ?? '')) ?: null,
             'notas' => trim((string) ($payload['notas'] ?? $existing['notas'] ?? '')) ?: null,

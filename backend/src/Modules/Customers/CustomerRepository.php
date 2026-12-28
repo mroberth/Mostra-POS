@@ -6,6 +6,7 @@ namespace PosCore\Modules\Customers;
 
 use PDO;
 use PDOException;
+use PosCore\Core\Exceptions\DomainException;
 use PosCore\Core\Exceptions\RepositoryException;
 
 final class CustomerRepository
@@ -163,6 +164,46 @@ SQL);
     }
 
     /**
+     * Verifica si un teléfono ya está registrado en clientes o proveedores.
+     *
+     * @return 'cliente'|'proveedor'|null
+     */
+    public function findPhoneOwner(string $packedPhone, ?int $excludeCustomerId = null): ?string
+    {
+        try {
+            if ($excludeCustomerId !== null) {
+                $stmt = $this->pdo->prepare(
+                    'SELECT 1 FROM clientes WHERE telefono = :tel AND id <> :exclude_id LIMIT 1',
+                );
+                $stmt->execute([
+                    ':tel' => $packedPhone,
+                    ':exclude_id' => $excludeCustomerId,
+                ]);
+            } else {
+                $stmt = $this->pdo->prepare(
+                    'SELECT 1 FROM clientes WHERE telefono = :tel LIMIT 1',
+                );
+                $stmt->execute([':tel' => $packedPhone]);
+            }
+            if ($stmt->fetchColumn() !== false) {
+                return 'cliente';
+            }
+
+            $supStmt = $this->pdo->prepare(
+                'SELECT 1 FROM proveedores WHERE telefono = :tel LIMIT 1',
+            );
+            $supStmt->execute([':tel' => $packedPhone]);
+            if ($supStmt->fetchColumn() !== false) {
+                return 'proveedor';
+            }
+
+            return null;
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error verificando teléfono del cliente.', previous: $e);
+        }
+    }
+
+    /**
      * @param array<string, mixed> $data
      */
     public function create(array $data): int
@@ -189,6 +230,20 @@ SQL);
 
             return (int) $this->pdo->lastInsertId();
         } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                if (str_contains($e->getMessage(), 'telefono')) {
+                    throw new DomainException(
+                        'Ese número de teléfono ya está registrado en otro cliente.',
+                        409,
+                        'DUPLICATE_PHONE',
+                    );
+                }
+                throw new DomainException(
+                    'Ya existe un cliente registrado con ese documento.',
+                    409,
+                    'DUPLICATE_CUSTOMER_DOCUMENT',
+                );
+            }
             throw new RepositoryException('Error registrando el cliente.', previous: $e);
         }
     }
@@ -225,6 +280,20 @@ SQL);
                 ':id' => $id,
             ]);
         } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                if (str_contains($e->getMessage(), 'telefono')) {
+                    throw new DomainException(
+                        'Ese número de teléfono ya está registrado en otro cliente.',
+                        409,
+                        'DUPLICATE_PHONE',
+                    );
+                }
+                throw new DomainException(
+                    'Ya existe otro cliente registrado con ese documento.',
+                    409,
+                    'DUPLICATE_CUSTOMER_DOCUMENT',
+                );
+            }
             throw new RepositoryException('Error actualizando el cliente.', previous: $e);
         }
     }

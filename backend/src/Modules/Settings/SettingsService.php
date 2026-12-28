@@ -10,6 +10,7 @@ use PosCore\Core\Audit\AuditLogger;
 use PosCore\Core\Exceptions\DomainException;
 use PosCore\Core\Exceptions\NotFoundException;
 use PosCore\Core\Exceptions\ValidationException;
+use PosCore\Core\Text\PhoneVe;
 use PosCore\Core\Media\WebpImageProcessor;
 use PosCore\Core\Money\Decimal;
 use Throwable;
@@ -753,8 +754,11 @@ final class SettingsService
             }
             return $normalizedRif;
         }
-        if ($key === 'comercio.telefono' && mb_strlen($text) > 40) {
-            throw new InvalidArgumentException('El telefono no puede exceder 40 caracteres.');
+        if ($key === 'comercio.telefono') {
+            if ($text === '') {
+                return '';
+            }
+            return PhoneVe::normalizeOptional($text) ?? '';
         }
         if ($key === 'comercio.direccion' && mb_strlen($text) > 255) {
             throw new InvalidArgumentException('La direccion fiscal no puede exceder 255 caracteres.');

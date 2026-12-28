@@ -2,14 +2,23 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEv
 import {
   Button,
   DmrAttribution,
+  DocumentField,
   InputField,
+  joinDocumentString,
   Modal,
+  packVePhone,
+  PhoneVeField,
   PlusIcon,
   SelectField,
+  splitDocumentString,
+  splitVePhone,
   StatusBadge,
   StoreMark,
   UploadIcon,
   useToast,
+  validateOptionalVePhone,
+  type DocumentType,
+  type VePhonePrefix,
 } from '../../design-system';
 import { authApi, type RoleItem, type UserRecord } from '../../shared/api/authApi';
 import { ApiClientError, resolveMediaUrl } from '../../shared/api/client';
@@ -24,9 +33,13 @@ export function ConfiguracionPage() {
   const { branding, refreshBranding } = useAuth();
   const { notify } = useToast();
 
+  const initialRif = splitDocumentString(branding.rif, 'J', { allowCheckDash: true });
+  const initialPhone = splitVePhone(branding.telefono, '0412');
   const [nombre, setNombre] = useState(branding.nombre);
-  const [rif, setRif] = useState(branding.rif);
-  const [telefono, setTelefono] = useState('');
+  const [rifType, setRifType] = useState<DocumentType>(initialRif.type);
+  const [rifNumber, setRifNumber] = useState(initialRif.number);
+  const [phonePrefix, setPhonePrefix] = useState<VePhonePrefix>(initialPhone.prefix);
+  const [phoneNumber, setPhoneNumber] = useState(initialPhone.number);
   const [direccion, setDireccion] = useState('');
   const [pieTicket, setPieTicket] = useState('');
   const [cierreCiego, setCierreCiego] = useState(false);
@@ -56,8 +69,14 @@ export function ConfiguracionPage() {
       ]);
       const v = sRes.data.valores;
       setNombre(String(v['comercio.nombre'] ?? ''));
-      setRif(String(v['comercio.rif'] ?? ''));
-      setTelefono(String(v['comercio.telefono'] ?? ''));
+      const parsedRif = splitDocumentString(String(v['comercio.rif'] ?? ''), 'J', {
+        allowCheckDash: true,
+      });
+      setRifType(parsedRif.type);
+      setRifNumber(parsedRif.number);
+      const parsedPhone = splitVePhone(String(v['comercio.telefono'] ?? ''), '0412');
+      setPhonePrefix(parsedPhone.prefix);
+      setPhoneNumber(parsedPhone.number);
       setDireccion(String(v['comercio.direccion'] ?? ''));
       setPieTicket(String(v['impresion.pie_ticket'] ?? ''));
       setCierreCiego(v['caja.cierre_ciego'] === true);
@@ -79,12 +98,18 @@ export function ConfiguracionPage() {
 
   const handleSaveBrand = async (event: FormEvent) => {
     event.preventDefault();
+    const packedPhone = packVePhone(phonePrefix, phoneNumber);
+    const phoneErr = validateOptionalVePhone(packedPhone);
+    if (phoneErr) {
+      notify({ variant: 'error', title: phoneErr });
+      return;
+    }
     setSavingBrand(true);
     try {
       await settingsApi.updateValues({
         'comercio.nombre': nombre.trim(),
-        'comercio.rif': rif.trim(),
-        'comercio.telefono': telefono.trim(),
+        'comercio.rif': joinDocumentString(rifType, rifNumber),
+        'comercio.telefono': packedPhone,
         'comercio.direccion': direccion.trim(),
         'impresion.pie_ticket': pieTicket.trim(),
         'caja.cierre_ciego': cierreCiego,
@@ -221,8 +246,22 @@ export function ConfiguracionPage() {
           <form onSubmit={(e) => void handleSaveBrand(e)} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InputField label="Nombre comercial" value={nombre} onChange={(e) => setNombre(e.target.value)} />
-              <InputField label="RIF" mono value={rif} onChange={(e) => setRif(e.target.value)} />
-              <InputField label="Teléfono" mono value={telefono} onChange={(e) => setTelefono(e.target.value)} />
+              <DocumentField
+                docType={rifType}
+                docNumber={rifNumber}
+                onDocTypeChange={setRifType}
+                onDocNumberChange={setRifNumber}
+                docTypes={['J', 'G', 'V', 'E', 'P']}
+                numberLabel="RIF"
+                allowCheckDash
+              />
+              <PhoneVeField
+                prefix={phonePrefix}
+                number={phoneNumber}
+                onPrefixChange={setPhonePrefix}
+                onNumberChange={setPhoneNumber}
+                label="Teléfono"
+              />
               <InputField label="Dirección fiscal" value={direccion} onChange={(e) => setDireccion(e.target.value)} />
               <InputField
                 label="Pie de ticket"

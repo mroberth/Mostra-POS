@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  ActivityIcon,
   Button,
   DataCard,
   DataTable,
+  EditIcon,
+  EyeIcon,
   InputField,
   Modal,
   PlusIcon,
@@ -28,6 +31,7 @@ import { formatQtyDisplay, parseFlexibleDecimalInput } from '../../shared/utils/
 import { formatUnitCostUSD, formatUSD, formatVES } from '../../shared/utils/money';
 import { useAuth } from '../auth/AuthContext';
 import { GestionLayout } from './GestionLayout';
+import { ProductDetailModal } from './ProductDetailModal';
 
 interface ProductFormState {
   id: number | null;
@@ -105,6 +109,9 @@ export function ProductosPage() {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'todos' | 'alerta' | 'sin_existencia'>('todos');
   const [page, setPage] = useState(0);
+
+  // Modal ver detalle
+  const [viewingProduct, setViewingProduct] = useState<ProductItem | null>(null);
 
   // Modal crear/editar
   const [modalOpen, setModalOpen] = useState(false);
@@ -400,19 +407,32 @@ export function ProductosPage() {
       header: 'Acciones',
       align: 'right',
       render: (row) => (
-        <div className="inline-flex items-center gap-3 text-[13px] font-semibold">
+        <div className="inline-flex items-center gap-1">
+          <button
+            type="button"
+            title="Ver detalles"
+            aria-label={`Ver detalles de ${row.nombre}`}
+            onClick={() => setViewingProduct(row)}
+            className="h-8 w-8 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-ink-secondary hover:bg-subtle hover:text-brand-interactive transition-colors cursor-pointer"
+          >
+            <EyeIcon size={16} />
+          </button>
           <Link
             to="/gestion/movimientos"
-            className="text-brand-interactive hover:text-brand-interactive-hover"
+            title="Movimientos de inventario"
+            aria-label={`Movimientos de ${row.nombre}`}
+            className="h-8 w-8 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-ink-secondary hover:bg-subtle hover:text-brand-interactive transition-colors"
           >
-            Movimientos
+            <ActivityIcon size={16} />
           </Link>
           <button
             type="button"
+            title="Editar producto"
+            aria-label={`Editar ${row.nombre}`}
             onClick={() => openEdit(row)}
-            className="text-ink-primary hover:text-brand-interactive cursor-pointer"
+            className="h-8 w-8 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-ink-primary hover:bg-subtle hover:text-brand-interactive transition-colors cursor-pointer"
           >
-            Editar
+            <EditIcon size={16} />
           </button>
         </div>
       ),
@@ -534,12 +554,25 @@ export function ProductosPage() {
                 ]}
                 actions={
                   <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={<EyeIcon size={14} />}
+                      onClick={() => setViewingProduct(row)}
+                    >
+                      Ver
+                    </Button>
                     <Link to="/gestion/movimientos">
-                      <Button variant="ghost" size="sm">
+                      <Button variant="ghost" size="sm" leftIcon={<ActivityIcon size={14} />}>
                         Movimientos
                       </Button>
                     </Link>
-                    <Button variant="secondary" size="sm" onClick={() => openEdit(row)}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<EditIcon size={14} />}
+                      onClick={() => openEdit(row)}
+                    >
                       Editar
                     </Button>
                   </>
@@ -577,6 +610,15 @@ export function ProductosPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal ver detalle de producto */}
+      <ProductDetailModal
+        product={viewingProduct}
+        bcvRate={bcvRate}
+        isAdmin={isAdmin}
+        onClose={() => setViewingProduct(null)}
+        onEdit={(prod) => openEdit(prod)}
+      />
 
       {/* Modal crear / editar producto */}
       <Modal
