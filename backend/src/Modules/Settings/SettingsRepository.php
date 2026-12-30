@@ -277,27 +277,164 @@ SQL);
     /**
      * @return list<array<string, mixed>>
      */
-    public function listTerminals(): array
+    public function listTerminals(bool $onlyActive = false): array
     {
         try {
-            $rows = $this->pdo->query(<<<'SQL'
-SELECT id, codigo, nombre, almacen_por_defecto_id, modo_impresora, url_agente_impresora, activo
-FROM terminales
-ORDER BY id ASC
-SQL)->fetchAll(PDO::FETCH_ASSOC);
+            $sql = 'SELECT id, codigo, nombre, almacen_por_defecto_id, modo_impresora, url_agente_impresora, activo FROM terminales';
+            if ($onlyActive) {
+                $sql .= ' WHERE activo = 1';
+            }
+            $sql .= ' ORDER BY id ASC';
+            $rows = $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 
-            return array_map(static fn(array $row): array => [
-                'id' => (int) $row['id'],
-                'codigo' => (string) $row['codigo'],
-                'nombre' => (string) $row['nombre'],
-                'almacen_por_defecto_id' => $row['almacen_por_defecto_id'] !== null ? (int) $row['almacen_por_defecto_id'] : null,
-                'modo_impresora' => (string) $row['modo_impresora'],
-                'url_agente_impresora' => $row['url_agente_impresora'],
-                'activo' => (bool) $row['activo'],
-            ], $rows);
+            return array_map([self::class, 'hydrateTerminal'], $rows);
         } catch (PDOException $e) {
             throw new RepositoryException('Error listando terminales.', previous: $e);
         }
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findTerminalById(int $id, bool $forUpdate = false): ?array
+    {
+        $lock = $forUpdate ? ' FOR UPDATE' : '';
+        try {
+            $stmt = $this->pdo->prepare("SELECT id, codigo, nombre, almacen_por_defecto_id, modo_impresora, url_agente_impresora, activo FROM terminales WHERE id = :id LIMIT 1{$lock}");
+            $stmt->execute([':id' => $id]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            return $row !== false ? self::hydrateTerminal($row) : null;
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error consultando terminal.', previous: $e);
+        }
+    }
+
+    public function existsTerminalCode(string $code, ?int $excludeId = null): bool
+    {
+        try {
+            if ($excludeId !== null) {
+                $stmt = $this->pdo->prepare('SELECT 1 FROM terminales WHERE codigo = :codigo AND id <> :id LIMIT 1');
+                $stmt->execute([':codigo' => $code, ':id' => $excludeId]);
+            } else {
+                $stmt = $this->pdo->prepare('SELECT 1 FROM terminales WHERE codigo = :codigo LIMIT 1');
+                $stmt->execute([':codigo' => $code]);
+            }
+
+            return $stmt->fetchColumn() !== false;
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error verificando codigo de terminal.', previous: $e);
+        }
+    }
+
+    public function countActiveTerminals(?int $excludeId = null): int
+    {
+        try {
+            if ($excludeId !== null) {
+                $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM terminales WHERE activo = 1 AND id <> :id');
+                $stmt->execute([':id' => $excludeId]);
+            } else {
+                $stmt = $this->pdo->query('SELECT COUNT(*) FROM terminales WHERE activo = 1');
+            }
+
+            return (int) $stmt->fetchColumn();
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error contando terminales activas.', previous: $e);
+        }
+    }
+
+    public function warehouseExists(int $id): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('SELECT 1 FROM almacenes WHERE id = :id AND activo = 1 LIMIT 1');
+            $stmt->execute([':id' => $id]);
+
+            return $stmt->fetchColumn() !== false;
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error verificando almacen.', previous: $e);
+        }
+    }
+
+    public function createTerminal(
+        string $code,
+        string $name,
+        ?int $defaultWarehouseId,
+        string $printerMode,
+        ?string $printerAgentUrl,
+        bool $active,
+    ): int {
+        try {
+            $stmt = $this->pdo->prepare(<<<'SQL'
+INSERT INTO terminales (
+    codigo, nombre, almacen_por_defecto_id, modo_impresora, url_agente_impresora, activo
+) VALUES (
+    :codigo, :nombre, :almacen_por_defecto_id, :modo_impresora, :url_agente_impresora, :activo
+)
+SQL);
+            $stmt->execute([
+                ':codigo' => $code,
+                ':nombre' => $name,
+                ':almacen_por_defecto_id' => $defaultWarehouseId,
+                ':modo_impresora' => $printerMode,
+                ':url_agente_impresora' => $printerAgentUrl,
+                ':activo' => $active ? 1 : 0,
+            ]);
+
+            return (int) $this->pdo->lastInsertId();
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                throw new DomainException('Ya existe una caja/terminal con ese codigo.', 409, 'DUPLICATE_TERMINAL_CODE');
+            }
+            throw new RepositoryException('Error creando terminal.', previous: $e);
+        }
+    }
+
+    public function updateTerminal(
+        int $id,
+        string $name,
+        ?int $defaultWarehouseId,
+        string $printerMode,
+        ?string $printerAgentUrl,
+        bool $active,
+    ): void {
+        try {
+            $stmt = $this->pdo->prepare(<<<'SQL'
+UPDATE terminales
+SET nombre = :nombre,
+    almacen_por_defecto_id = :almacen_por_defecto_id,
+    modo_impresora = :modo_impresora,
+    url_agente_impresora = :url_agente_impresora,
+    activo = :activo
+WHERE id = :id
+SQL);
+            $stmt->execute([
+                ':nombre' => $name,
+                ':almacen_por_defecto_id' => $defaultWarehouseId,
+                ':modo_impresora' => $printerMode,
+                ':url_agente_impresora' => $printerAgentUrl,
+                ':activo' => $active ? 1 : 0,
+                ':id' => $id,
+            ]);
+        } catch (PDOException $e) {
+            throw new RepositoryException('Error actualizando terminal.', previous: $e);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private static function hydrateTerminal(array $row): array
+    {
+        return [
+            'id' => (int) $row['id'],
+            'codigo' => (string) $row['codigo'],
+            'nombre' => (string) $row['nombre'],
+            'almacen_por_defecto_id' => $row['almacen_por_defecto_id'] !== null ? (int) $row['almacen_por_defecto_id'] : null,
+            'modo_impresora' => (string) $row['modo_impresora'],
+            'url_agente_impresora' => $row['url_agente_impresora'] !== null ? (string) $row['url_agente_impresora'] : null,
+            'activo' => (bool) $row['activo'],
+        ];
     }
 
     /**

@@ -22,12 +22,13 @@ import {
 } from '../../design-system';
 import { authApi, type RoleItem, type UserRecord } from '../../shared/api/authApi';
 import { ApiClientError, resolveMediaUrl } from '../../shared/api/client';
-import { settingsApi, type BackupStatus } from '../../shared/api/settingsApi';
+import { settingsApi, type BackupStatus, type TerminalItem, type WarehouseItem } from '../../shared/api/settingsApi';
 import { Link } from '../../shared/router/Router';
 import { prepareSingleWebpFormData } from '../../shared/utils/imageWebp';
 import { formatDateTimeVE } from '../../shared/utils/localeVe';
 import { useAuth } from '../auth/AuthContext';
 import { GestionLayout } from './GestionLayout';
+import { TerminalesSection } from './TerminalesSection';
 
 export function ConfiguracionPage() {
   const { branding, refreshBranding } = useAuth();
@@ -47,6 +48,8 @@ export function ConfiguracionPage() {
 
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [roles, setRoles] = useState<RoleItem[]>([]);
+  const [terminals, setTerminals] = useState<TerminalItem[]>([]);
+  const [warehouses, setWarehouses] = useState<WarehouseItem[]>([]);
   const [backup, setBackup] = useState<BackupStatus | null>(null);
   const [runningBackup, setRunningBackup] = useState(false);
 
@@ -80,6 +83,8 @@ export function ConfiguracionPage() {
       setDireccion(String(v['comercio.direccion'] ?? ''));
       setPieTicket(String(v['impresion.pie_ticket'] ?? ''));
       setCierreCiego(v['caja.cierre_ciego'] === true);
+      setTerminals(sRes.data.terminales ?? []);
+      setWarehouses(sRes.data.almacenes ?? []);
 
       // En Mostra v2 no se exponen ni gestionan usuarios soporte ni supervisor en la UI comercial
       setUsers(uRes.data.filter((u) => u.rol_codigo === 'admin' || u.rol_codigo === 'cajero'));
@@ -287,6 +292,13 @@ export function ConfiguracionPage() {
             </div>
           </form>
         </section>
+
+        {/* Cajas y terminales (Multi-caja) */}
+        <TerminalesSection
+          terminals={terminals}
+          warehouses={warehouses}
+          onChanged={loadAll}
+        />
 
         {/* Usuarios activos (admin / cajero) */}
         <section className="rounded-[var(--radius-xl)] border border-border-subtle bg-surface overflow-hidden">

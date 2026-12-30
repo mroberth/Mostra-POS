@@ -243,7 +243,11 @@ export function VentasPage() {
         />
       </div>
 
-      <SaleSuccessModal sale={previewSale} onNewSale={() => setPreviewSale(null)} />
+      <SaleSuccessModal
+        sale={previewSale}
+        mode="preview"
+        onNewSale={() => setPreviewSale(null)}
+      />
 
       <SaleReturnModal
         sale={returnTarget}

@@ -1,3 +1,4 @@
+import { getStationTerminalCode } from '../config/stationConfig';
 import type { PrintReceiptPayload } from '../printing/printAdapter';
 import type { ProductItem } from './catalogApi';
 import { apiClient } from './client';
@@ -264,7 +265,7 @@ export const salesApi = {
   voidSale: (id: number, motivo_anulacion: string) =>
     apiClient.post<SaleDetail>(`/api/ventas/${id}/anular`, { motivo_anulacion }),
 
-  listHeldTickets: (terminalCode = 'CAJA-01') =>
+  listHeldTickets: (terminalCode = getStationTerminalCode()) =>
     apiClient.get<HeldTicketItem[]>(
       `/api/tickets-en-espera?terminal_codigo=${encodeURIComponent(terminalCode)}`,
     ),

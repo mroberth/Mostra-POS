@@ -1,3 +1,4 @@
+import { getStationTerminalCode } from '../config/stationConfig';
 import { apiClient } from './client';
 
 export interface SettingMetaRow {
@@ -104,7 +105,7 @@ export const settingsApi = {
   uploadLogo: (formData: FormData) =>
     apiClient.upload<{ ruta_logo: string }>('/api/configuraciones/logo', formData),
 
-  getUserPreferences: (terminalCodigo = 'CAJA-01', signal?: AbortSignal) =>
+  getUserPreferences: (terminalCodigo = getStationTerminalCode(), signal?: AbortSignal) =>
     apiClient.get<UserTerminalPreferences>(
       `/api/preferencias?terminal_codigo=${encodeURIComponent(terminalCodigo)}`,
       { signal, silentErrorReport: true },
@@ -169,4 +170,29 @@ export const settingsApi = {
 
   runBackupNow: () =>
     apiClient.post<BackupStatus>('/api/configuraciones/respaldos/ejecutar'),
+
+  listTerminals: (onlyActive = false, signal?: AbortSignal) =>
+    apiClient.get<TerminalItem[]>(`/api/terminales${onlyActive ? '?solo_activas=1' : ''}`, {
+      signal,
+    }),
+
+  createTerminal: (payload: {
+    codigo: string;
+    nombre: string;
+    almacen_por_defecto_id: number | null;
+    modo_impresora: TerminalItem['modo_impresora'];
+    url_agente_impresora: string | null;
+    activo: boolean;
+  }) => apiClient.post<TerminalItem>('/api/terminales', payload),
+
+  updateTerminal: (
+    id: number,
+    payload: {
+      nombre: string;
+      almacen_por_defecto_id: number | null;
+      modo_impresora: TerminalItem['modo_impresora'];
+      url_agente_impresora: string | null;
+      activo: boolean;
+    },
+  ) => apiClient.put<TerminalItem>(`/api/terminales/${id}`, payload),
 };

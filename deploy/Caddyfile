@@ -1,0 +1,30 @@
+# Mostra — Configuracion de produccion con Caddy (un solo origen LAN, Linux o Windows)
+# Ejecutar: caddy run --config deploy/Caddyfile
+
+:80 {
+    encode gzip
+
+    # Imagenes/logos subidos desde backend/public/uploads
+    handle_path /uploads/* {
+        @forbidden path *.php *.phtml *.phar *.sh
+        respond @forbidden 403
+        root * /opt/pos-core/backend/public/uploads
+        file_server
+    }
+
+    # API REST -> PHP-FPM (mismo origen, sin CORS)
+    handle /api/* {
+        root * /opt/pos-core/backend/public
+        rewrite * /index.php?{query}
+        php_fastcgi unix//run/php-fpm/www.sock
+        # En Windows con php-cgi.exe -b 127.0.0.1:9000 usar:
+        # php_fastcgi 127.0.0.1:9000
+    }
+
+    # Frontend compilado + SPA fallback
+    handle {
+        root * /opt/pos-core/frontend/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

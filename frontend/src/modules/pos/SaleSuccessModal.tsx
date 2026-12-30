@@ -5,6 +5,7 @@ import {
   FileTextIcon,
   PlusIcon,
   PrinterIcon,
+  XIcon,
 } from '../../design-system';
 import { PAYMENT_METHODS_META, type SaleDetail } from '../../shared/api/salesApi';
 import { defaultPrintAdapter } from '../../shared/printing/printAdapter';
@@ -15,14 +16,21 @@ import { formatRateBCVCompact, formatUSD, formatVES } from '../../shared/utils/m
 export interface SaleSuccessModalProps {
   sale: SaleDetail | null;
   onNewSale: () => void;
+  /** 'sale' (POS post-cobro) o 'preview' (consulta histórica en Ventas) */
+  mode?: 'sale' | 'preview';
 }
 
 /**
  * Confirmación Pico-Final Venta Emitida (07-pos-venta-emitida.png).
  * Muestra vuelto destacado en 2 monedas, vista previa térmica POS-80C (80 mm),
- * envío a print-agent, Ver PDF (window.print) y + Nueva venta · F2.
+ * envío a print-agent, Ver PDF (window.print) y + Nueva venta · F2 (o Cerrar en modo preview).
  */
-export function SaleSuccessModal({ sale, onNewSale }: SaleSuccessModalProps) {
+export function SaleSuccessModal({
+  sale,
+  onNewSale,
+  mode = 'sale',
+}: SaleSuccessModalProps) {
+  const isPreview = mode === 'preview';
   const [printing, setPrinting] = useState(false);
   const [printNotice, setPrintNotice] = useState<{
     kind: 'success' | 'warning';
@@ -33,11 +41,11 @@ export function SaleSuccessModal({ sale, onNewSale }: SaleSuccessModalProps) {
     setPrintNotice(null);
   }, [sale?.id]);
 
-  // Atajos F2 / Esc -> Nueva venta; Enter -> Imprimir ticket
+  // Atajos Esc -> Cerrar; F2 -> Nueva venta (solo en POS)
   useEffect(() => {
     if (!sale) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'F2' || event.key === 'Escape') {
+      if (event.key === 'Escape' || (!isPreview && event.key === 'F2')) {
         event.preventDefault();
         event.stopPropagation();
         onNewSale();
@@ -45,7 +53,7 @@ export function SaleSuccessModal({ sale, onNewSale }: SaleSuccessModalProps) {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [sale, onNewSale]);
+  }, [sale, onNewSale, isPreview]);
 
   if (!sale) {
     return null;
@@ -107,15 +115,29 @@ export function SaleSuccessModal({ sale, onNewSale }: SaleSuccessModalProps) {
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: 'var(--overlay)' }}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onNewSale();
+        }
+      }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Venta ${sale.numero_venta} emitida`}
-        className="w-full max-w-[820px] max-h-[94vh] flex flex-col rounded-[var(--radius-xl)] border border-border-subtle bg-elevated shadow-[var(--shadow-modal)] overflow-hidden"
+        className="relative w-full max-w-[820px] max-h-[94vh] flex flex-col rounded-[var(--radius-xl)] border border-border-subtle bg-elevated shadow-[var(--shadow-modal)] overflow-hidden"
       >
+        <button
+          type="button"
+          onClick={onNewSale}
+          aria-label="Cerrar ventana"
+          className="absolute top-3.5 right-3.5 z-10 h-9 w-9 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-ink-muted hover:bg-subtle hover:text-ink-primary transition-colors cursor-pointer"
+        >
+          <XIcon size={18} />
+        </button>
+
         {/* Contenido 2 columnas */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-7 grid grid-cols-1 md:grid-cols-[1fr_320px] gap-6 items-start">
+        <div className="flex-1 overflow-y-auto p-6 sm:p-7 pr-12 sm:pr-14 grid grid-cols-1 md:grid-cols-[1fr_320px] gap-6 items-start">
           {/* Columna izquierda: Confirmación + Vuelto destacado */}
           <div className="space-y-5">
             <div className="h-12 w-12 rounded-full bg-status-success-bg border border-status-success-border text-status-success flex items-center justify-center">
@@ -258,7 +280,7 @@ export function SaleSuccessModal({ sale, onNewSale }: SaleSuccessModalProps) {
         <footer className="px-6 py-4 border-t border-border-subtle bg-surface flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <Button
-              variant="secondary"
+              variant={isPreview ? 'primary' : 'secondary'}
               size="pos"
               loading={printing}
               leftIcon={<PrinterIcon size={16} />}
@@ -276,15 +298,21 @@ export function SaleSuccessModal({ sale, onNewSale }: SaleSuccessModalProps) {
             </Button>
           </div>
 
-          <Button
-            variant="primary"
-            size="pos"
-            leftIcon={<PlusIcon size={16} />}
-            onClick={onNewSale}
-            className="min-w-[200px]"
-          >
-            Nueva venta · F2
-          </Button>
+          {isPreview ? (
+            <Button variant="ghost" size="pos" onClick={onNewSale}>
+              Cerrar
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="pos"
+              leftIcon={<PlusIcon size={16} />}
+              onClick={onNewSale}
+              className="min-w-[200px]"
+            >
+              Nueva venta · F2
+            </Button>
+          )}
         </footer>
       </div>
     </div>

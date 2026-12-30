@@ -4,7 +4,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
-} from 'react';
+} from "react";
 import {
   ActivityIcon,
   AlertCircleIcon,
@@ -21,12 +21,12 @@ import {
   Modal,
   MostraSoftwareBadge,
   StoreMark,
-} from '../../design-system';
-import { ApiClientError, resolveMediaUrl } from '../../shared/api/client';
-import { useLiveSync } from '../../shared/hooks/useLiveSync';
-import { Link, useRouter } from '../../shared/router/Router';
-import { formatRateBCVCompact } from '../../shared/utils/money';
-import { useAuth } from './AuthContext';
+} from "../../design-system";
+import { ApiClientError, resolveMediaUrl } from "../../shared/api/client";
+import { useLiveSync } from "../../shared/hooks/useLiveSync";
+import { Link, useRouter } from "../../shared/router/Router";
+import { formatRateBCVCompact } from "../../shared/utils/money";
+import { useAuth } from "./AuthContext";
 
 interface QuickCashierEntry {
   nombre_usuario: string;
@@ -34,10 +34,10 @@ interface QuickCashierEntry {
   rol_codigo: string;
 }
 
-const QUICK_CASHIERS_KEY = 'mostra_v2_quick_cashiers';
+const QUICK_CASHIERS_KEY = "mostra_v2_quick_cashiers";
 
 function loadQuickCashiers(): QuickCashierEntry[] {
-  if (typeof window === 'undefined') return [];
+  if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(QUICK_CASHIERS_KEY);
     if (!raw) return [];
@@ -47,8 +47,8 @@ function loadQuickCashiers(): QuickCashierEntry[] {
       .filter(
         (item): item is QuickCashierEntry =>
           Boolean(item) &&
-          typeof item.nombre_usuario === 'string' &&
-          typeof item.etiqueta === 'string',
+          typeof item.nombre_usuario === "string" &&
+          typeof item.etiqueta === "string",
       )
       .slice(0, 4);
   } catch {
@@ -58,7 +58,8 @@ function loadQuickCashiers(): QuickCashierEntry[] {
 
 function saveQuickCashier(entry: QuickCashierEntry): QuickCashierEntry[] {
   const existing = loadQuickCashiers().filter(
-    (item) => item.nombre_usuario.toLowerCase() !== entry.nombre_usuario.toLowerCase(),
+    (item) =>
+      item.nombre_usuario.toLowerCase() !== entry.nombre_usuario.toLowerCase(),
   );
   const next = [entry, ...existing].slice(0, 4);
   try {
@@ -71,27 +72,36 @@ function saveQuickCashier(entry: QuickCashierEntry): QuickCashierEntry[] {
 
 function buildShortCashierLabel(fullName: string, roleCode: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  const shortName = parts.length >= 2 ? `${parts[0]} ${parts[1][0]}.` : fullName.trim() || 'Cajero';
-  const tag = roleCode === 'cajero' ? 'Cajero' : 'Caja 01';
+  const shortName =
+    parts.length >= 2
+      ? `${parts[0]} ${parts[1][0]}.`
+      : fullName.trim() || "Cajero";
+  const tag = roleCode === "cajero" ? "Cajero" : "Caja 01";
   return `${shortName} (${tag})`;
 }
 
 export function LoginPage() {
   const { branding, sessionNotice, clearSessionNotice, login } = useAuth();
   const { navigate } = useRouter();
-  const liveSync = useLiveSync({ mode: 'public' });
+  const liveSync = useLiveSync({ mode: "public" });
 
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<{ usuario?: string; clave?: string }>({});
+  const [fieldErrors, setFieldErrors] = useState<{
+    usuario?: string;
+    clave?: string;
+  }>({});
 
-  const [quickCashiers, setQuickCashiers] = useState<QuickCashierEntry[]>(() => loadQuickCashiers());
-  const [pinModalCashier, setPinModalCashier] = useState<QuickCashierEntry | null>(null);
-  const [pinValue, setPinValue] = useState('');
+  const [quickCashiers, setQuickCashiers] = useState<QuickCashierEntry[]>(() =>
+    loadQuickCashiers(),
+  );
+  const [pinModalCashier, setPinModalCashier] =
+    useState<QuickCashierEntry | null>(null);
+  const [pinValue, setPinValue] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
   const [pinSubmitting, setPinSubmitting] = useState(false);
 
@@ -99,51 +109,57 @@ export function LoginPage() {
   const pinInputRef = useRef<HTMLInputElement | null>(null);
 
   const logoUrl = resolveMediaUrl(branding.ruta_logo);
-  const storeName = branding.nombre?.trim() || 'Mi Comercio C.A.';
-  const storeMeta = [branding.rif ? `RIF ${branding.rif}` : null, branding.direccion || null]
+  const storeName = branding.nombre?.trim() || "Mi Comercio C.A.";
+  const storeMeta = [
+    branding.rif ? `RIF ${branding.rif}` : null,
+    branding.direccion || null,
+  ]
     .filter(Boolean)
-    .join(' · ');
+    .join(" · ");
 
-  const serverOnline = liveSync.status === 'live';
-  const serverChecking = liveSync.status === 'connecting';
+  const serverOnline = liveSync.status === "live";
+  const serverChecking = liveSync.status === "connecting";
   const bcvLabel = liveSync.pulse?.tasa_bcv
     ? `BCV ${formatRateBCVCompact(liveSync.pulse.tasa_bcv.tasa_ves)} / USD`
-    : 'BCV —';
+    : "BCV —";
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches) {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(pointer: fine)").matches
+    ) {
       usernameRef.current?.focus();
     }
   }, []);
 
   useEffect(() => {
     if (pinModalCashier) {
-      setPinValue('');
+      setPinValue("");
       setPinError(null);
       window.setTimeout(() => pinInputRef.current?.focus(), 60);
     }
   }, [pinModalCashier]);
 
   const handlePasswordKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (typeof event.getModifierState === 'function') {
-      setCapsLockOn(event.getModifierState('CapsLock'));
+    if (typeof event.getModifierState === "function") {
+      setCapsLockOn(event.getModifierState("CapsLock"));
     }
   };
 
   const redirectAfterLogin = (roleCode: string) => {
-    if (roleCode === 'admin') {
-      navigate('/elegir-modo', { replace: true });
+    if (roleCode === "admin") {
+      navigate("/elegir-modo", { replace: true });
       return;
     }
-    if (roleCode === 'cajero') {
-      navigate('/caja', { replace: true });
+    if (roleCode === "cajero") {
+      navigate("/caja", { replace: true });
       return;
     }
-    if (roleCode === 'soporte') {
-      navigate('/diagnostico', { replace: true });
+    if (roleCode === "soporte") {
+      navigate("/diagnostico", { replace: true });
       return;
     }
-    navigate('/caja', { replace: true });
+    navigate("/caja", { replace: true });
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -156,10 +172,10 @@ export function LoginPage() {
     const cleanUser = username.trim();
     const nextErrors: { usuario?: string; clave?: string } = {};
     if (!cleanUser) {
-      nextErrors.usuario = 'Ingresa tu usuario.';
+      nextErrors.usuario = "Ingresa tu usuario.";
     }
     if (!password) {
-      nextErrors.clave = 'Ingresa tu contraseña.';
+      nextErrors.clave = "Ingresa tu contraseña.";
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -172,7 +188,7 @@ export function LoginPage() {
 
     try {
       const authenticatedUser = await login(cleanUser, password);
-      if (authenticatedUser.rol_codigo === 'cajero') {
+      if (authenticatedUser.rol_codigo === "cajero") {
         setQuickCashiers(
           saveQuickCashier({
             nombre_usuario: authenticatedUser.nombre_usuario,
@@ -190,15 +206,20 @@ export function LoginPage() {
         if (error.status === 422 && error.details) {
           setFieldErrors({
             usuario:
-              typeof error.details.nombre_usuario === 'string'
+              typeof error.details.nombre_usuario === "string"
                 ? error.details.nombre_usuario
                 : undefined,
-            clave: typeof error.details.clave === 'string' ? error.details.clave : undefined,
+            clave:
+              typeof error.details.clave === "string"
+                ? error.details.clave
+                : undefined,
           });
         }
         setErrorMessage(error.message);
       } else {
-        setErrorMessage('No se pudo conectar con el servidor local. Verifica la red LAN.');
+        setErrorMessage(
+          "No se pudo conectar con el servidor local. Verifica la red LAN.",
+        );
       }
     } finally {
       setSubmitting(false);
@@ -210,7 +231,7 @@ export function LoginPage() {
     if (!pinModalCashier || pinSubmitting) return;
 
     if (!pinValue.trim()) {
-      setPinError('Ingresa tu clave o PIN para cambiar de turno.');
+      setPinError("Ingresa tu clave o PIN para cambiar de turno.");
       return;
     }
 
@@ -218,14 +239,17 @@ export function LoginPage() {
     setPinSubmitting(true);
 
     try {
-      const authenticatedUser = await login(pinModalCashier.nombre_usuario, pinValue);
+      const authenticatedUser = await login(
+        pinModalCashier.nombre_usuario,
+        pinValue,
+      );
       setPinModalCashier(null);
       redirectAfterLogin(authenticatedUser.rol_codigo);
     } catch (error) {
       setPinError(
         error instanceof ApiClientError
           ? error.message
-          : 'Clave o PIN incorrecto. Intenta nuevamente.',
+          : "Clave o PIN incorrecto. Intenta nuevamente.",
       );
     } finally {
       setPinSubmitting(false);
@@ -247,7 +271,7 @@ export function LoginPage() {
               {storeName}
             </p>
             <p className="text-[12px] font-mono text-[var(--hero-muted)] truncate">
-              {storeMeta || 'Punto de venta en red local'}
+              {storeMeta || "Punto de venta en red local"}
             </p>
           </div>
         </div>
@@ -286,20 +310,20 @@ export function LoginPage() {
           <div className="flex items-center gap-2 text-[var(--hero-subtext)]">
             <span
               className={[
-                'h-2 w-2 rounded-full shrink-0',
+                "h-2 w-2 rounded-full shrink-0",
                 serverOnline
-                  ? 'bg-brand-accent'
+                  ? "bg-brand-accent"
                   : serverChecking
-                    ? 'bg-brand-interactive animate-pulse'
-                    : 'bg-status-danger',
-              ].join(' ')}
+                    ? "bg-brand-interactive animate-pulse"
+                    : "bg-status-danger",
+              ].join(" ")}
             />
             <span>
               {serverOnline
-                ? 'Servidor local en línea'
+                ? "Servidor local en línea"
                 : serverChecking
-                  ? 'Verificando servidor local…'
-                  : 'Sin conexión con servidor local'}
+                  ? "Verificando servidor local…"
+                  : "Sin conexión con servidor local"}
             </span>
           </div>
           <span className="text-brand-accent font-semibold">{bcvLabel}</span>
@@ -345,13 +369,17 @@ export function LoginPage() {
               </div>
             )}
 
-            <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+            <form
+              onSubmit={(e) => void handleSubmit(e)}
+              noValidate
+              className="space-y-4"
+            >
               <InputField
                 ref={usernameRef}
                 label="Usuario"
                 name="username"
                 autoComplete="username"
-                placeholder="ej. admin o caja01"
+                placeholder="Nombre de usuario"
                 value={username}
                 onChange={(e) => {
                   setUsername(e.target.value);
@@ -366,7 +394,7 @@ export function LoginPage() {
               <InputField
                 label="Contraseña"
                 name="password"
-                type={showPassword ? 'text' : 'password'}
+                type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 placeholder="••••••••"
                 value={password}
@@ -384,10 +412,16 @@ export function LoginPage() {
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    aria-label={
+                      showPassword ? "Ocultar contraseña" : "Mostrar contraseña"
+                    }
                     className="h-8 w-8 rounded-[var(--radius-xs)] inline-flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-subtle transition-colors cursor-pointer"
                   >
-                    {showPassword ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+                    {showPassword ? (
+                      <EyeOffIcon size={18} />
+                    ) : (
+                      <EyeIcon size={18} />
+                    )}
                   </button>
                 }
               />
@@ -408,7 +442,7 @@ export function LoginPage() {
                 rightIcon={<ArrowRightIcon size={16} />}
                 className="mt-2"
               >
-                {submitting ? 'Ingresando…' : 'Entrar al sistema'}
+                {submitting ? "Ingresando…" : "Entrar al sistema"}
               </Button>
             </form>
 
@@ -435,8 +469,13 @@ export function LoginPage() {
               ) : (
                 <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border-subtle bg-canvas px-3 py-2 text-[12px] text-ink-muted">
                   <span className="flex items-center gap-2">
-                    <KeyRoundIcon size={14} className="text-brand-interactive shrink-0" />
-                    <span>Los cajeros recientes aparecerán aquí para cambio rápido.</span>
+                    <KeyRoundIcon
+                      size={14}
+                      className="text-brand-interactive shrink-0"
+                    />
+                    <span>
+                      Los cajeros recientes aparecerán aquí para cambio rápido.
+                    </span>
                   </span>
                 </div>
               )}
@@ -484,7 +523,11 @@ export function LoginPage() {
           </>
         }
       >
-        <form id="quick-pin-form" onSubmit={(e) => void handlePinSubmit(e)} className="space-y-3">
+        <form
+          id="quick-pin-form"
+          onSubmit={(e) => void handlePinSubmit(e)}
+          className="space-y-3"
+        >
           <InputField
             ref={pinInputRef}
             label="Clave o PIN de caja"

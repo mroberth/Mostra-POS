@@ -173,6 +173,15 @@
 }
 
 @media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
   body * {
     visibility: hidden;
   }
@@ -193,5 +202,12 @@
     border: none !important;
     box-shadow: none !important;
     background: #ffffff !important;
+  }
+
+  [data-print-area="flow"] {
+    position: absolute;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
 }

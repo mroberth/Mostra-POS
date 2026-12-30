@@ -1,3 +1,5 @@
+import { getStationTerminalCode } from '../config/stationConfig';
+
 const CLIENT_ERROR_ENDPOINT = '/api/sistema/errores-cliente';
 const DEDUPE_COOLDOWN_MS = 6000;
 
@@ -24,7 +26,7 @@ const recentFingerprints = new Map<string, number>();
 let globalHandlersInstalled = false;
 
 function getApiBaseUrl(): string {
-  const raw = import.meta.env.VITE_API_URL?.trim() || 'http://127.0.0.1:8000';
+  const raw = import.meta.env.VITE_API_URL?.trim() ?? '';
   return raw.replace(/\/+$/, '');
 }
 
@@ -114,7 +116,7 @@ export function reportClientError(payload: ClientErrorPayload): void {
     traza_sanitizada: payload.traza_sanitizada
       ? sanitizeClientText(payload.traza_sanitizada, 2500)
       : undefined,
-    terminal_codigo: payload.terminal_codigo ?? 'CAJA-01',
+    terminal_codigo: payload.terminal_codigo ?? getStationTerminalCode(),
     contexto: {
       url_pantalla: window.location.pathname,
       user_agent: navigator.userAgent.slice(0, 180),

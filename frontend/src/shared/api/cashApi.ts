@@ -1,3 +1,4 @@
+import { getStationTerminalCode } from '../config/stationConfig';
 import { apiClient } from './client';
 import type { PaymentMethod } from './salesApi';
 
@@ -80,7 +81,7 @@ export interface CashSessionFlow {
 }
 
 export const cashApi = {
-  getActiveSession: (terminalCode = 'CAJA-01') =>
+  getActiveSession: (terminalCode = getStationTerminalCode()) =>
     apiClient.get<CashSession | null>(
       `/api/caja/sesiones/activa?terminal_codigo=${encodeURIComponent(terminalCode)}`,
     ),

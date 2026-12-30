@@ -1,0 +1,50 @@
+# ==============================================================================
+# Mostra — Servicio systemd para print-agent (.NET 8) en Linux (PROD-06)
+# Instalacion:
+#   1. Publicar binario:
+#      cd /opt/pos-core/print-agent
+#      dotnet publish src/PosCore.PrintAgent -c Release -o /opt/mostra-print-agent
+#   2. Copiar este archivo:
+#      sudo cp deploy/mostra-print-agent.service /etc/systemd/system/
+#   3. Ajustar User, PRINTER_MODE, PRINTER_DEVICE y PRINTER_PROFILE.
+#   4. Activar:
+#      sudo systemctl daemon-reload
+#      sudo systemctl enable --now mostra-print-agent
+#   5. Ver logs:
+#      sudo journalctl -u mostra-print-agent -f
+# ==============================================================================
+
+[Unit]
+Description=Mostra Print-Agent (Impresion termica ESC/POS y escaner local)
+After=network.target
+
+[Service]
+Type=simple
+User=mostra
+Group=lp
+WorkingDirectory=/opt/mostra-print-agent
+ExecStart=/usr/bin/dotnet /opt/mostra-print-agent/PosCore.PrintAgent.dll
+
+# Cambiar PRINTER_MODE=raw cuando se conecte una impresora fisica
+Environment=PRINTER_MODE=virtual
+# Ejemplos de PRINTER_DEVICE en Linux:
+#   USB directo:    PRINTER_DEVICE=/dev/usb/lp0
+#   Ethernet LAN:   PRINTER_DEVICE=tcp://192.168.1.50:9100
+# Environment=PRINTER_DEVICE=/dev/usb/lp0
+
+# 80mm_42col (POS-80C) o 58mm_32col (POS-58)
+Environment=PRINTER_PROFILE=80mm_42col
+Environment=PRINTER_COLUMNS=42
+Environment=PRINTER_ENCODING=cp858
+
+# Solo localhost por defecto (cada caja imprime en su propia PC).
+# Si esta PC comparte una impresora con otras cajas, cambiar a PRINTER_BIND_LAN=true.
+Environment=PRINTER_HOST=127.0.0.1
+Environment=PRINTER_PORT=9100
+Environment=PRINTER_BIND_LAN=false
+
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

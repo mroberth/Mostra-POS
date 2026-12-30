@@ -1,0 +1,11 @@
+# ==============================================================================
+# Mostra — Respaldo diario automatico (Linux crontab) — PROD-04
+# Instalar con: crontab -e  (o colocar en /etc/cron.d/mostra-backup)
+# Ajustar rutas segun instalacion real y montaje del pendrive/disco secundario.
+# ==============================================================================
+
+# Respaldo diario a las 20:30 (al cierre de la tienda) conservando 30 snapshots
+30 20 * * * /usr/bin/php /opt/pos-core/backend/bin/backup.php --keep=30 --dest=/mnt/respaldo-usb/mostra >> /opt/pos-core/backend/storage/logs/backup.log 2>&1
+
+# Verificacion semanal de integridad SHA-256 del ultimo respaldo (domingos 21:00)
+0 21 * * 0 /usr/bin/php /opt/pos-core/backend/bin/restore_backup.php --latest --verify-only >> /opt/pos-core/backend/storage/logs/backup.log 2>&1

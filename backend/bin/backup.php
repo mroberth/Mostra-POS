@@ -27,18 +27,22 @@ $timezone = Env::get('APP_TIMEZONE', 'America/Caracas') ?? 'America/Caracas';
 date_default_timezone_set($timezone);
 
 $secondaryDir = Env::get('BACKUP_SECONDARY_DIR', '');
+$retentionCount = Env::int('BACKUP_RETENTION_COUNT', 30);
 foreach ($argv as $arg) {
     if (str_starts_with($arg, '--dest=')) {
         $secondaryDir = trim(substr($arg, 7));
+    } elseif (str_starts_with($arg, '--keep=')) {
+        $retentionCount = (int) trim(substr($arg, 7));
     }
 }
+$retentionCount = max(0, $retentionCount);
 
 /**
  * Ejecuta respaldo de BD + uploads y devuelve el manifiesto guardado en last_backup.json.
  *
  * @return array<string, mixed>
  */
-function runMostraBackup(string $backendRoot, string $secondaryDir = ''): array
+function runMostraBackup(string $backendRoot, string $secondaryDir = '', int $retentionCount = 30): array
 {
     $backupsDir = $backendRoot . '/storage/backups';
     if (!is_dir($backupsDir) && !mkdir($backupsDir, 0775, true) && !is_dir($backupsDir)) {
@@ -128,7 +132,8 @@ function runMostraBackup(string $backendRoot, string $secondaryDir = ''): array
         }
     }
 
-    // Calcular tamano total del snapshot
+    // Generar manifiesto SHA-256 para verificacion de integridad antes de restaurar
+    $checksumLines = [];
     $totalBytes = 0;
     $sizeIter = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($snapshotDir, FilesystemIterator::SKIP_DOTS),
@@ -136,7 +141,19 @@ function runMostraBackup(string $backendRoot, string $secondaryDir = ''): array
     foreach ($sizeIter as $file) {
         if ($file->isFile()) {
             $totalBytes += $file->getSize();
+            $rel = str_replace('\\', '/', substr($file->getPathname(), strlen($snapshotDir) + 1));
+            if ($rel !== 'checksums.sha256') {
+                $hash = hash_file('sha256', $file->getPathname());
+                if ($hash !== false) {
+                    $checksumLines[] = $hash . '  ' . $rel;
+                }
+            }
         }
+    }
+    sort($checksumLines);
+    if ($checksumLines !== []) {
+        file_put_contents($snapshotDir . '/checksums.sha256', implode("\n", $checksumLines) . "\n");
+        $totalBytes += (int) filesize($snapshotDir . '/checksums.sha256');
     }
 
     // Copia secundaria opcional (USB / carpeta de red / nube sincronizada)
@@ -176,6 +193,12 @@ function runMostraBackup(string $backendRoot, string $secondaryDir = ''): array
         throw new RuntimeException('Respaldo incompleto: ' . $dbDumpNote);
     }
 
+    // Rotacion segura: conservar los ultimos N snapshots mostra_YYYYMMDD_HHMMSS
+    $prunedCount = 0;
+    if ($retentionCount > 0) {
+        $prunedCount = pruneOldSnapshots($backupsDir, $retentionCount);
+    }
+
     $manifest = [
         'ultimo_exitoso_en' => $isoNow,
         'carpeta' => basename($snapshotDir),
@@ -183,6 +206,9 @@ function runMostraBackup(string $backendRoot, string $secondaryDir = ''): array
         'bd_detalle' => $dbDumpNote,
         'archivos_uploads' => $uploadsCount,
         'tamano_bytes' => $totalBytes,
+        'checksums_sha256' => $checksumLines !== [],
+        'respaldos_depurados' => $prunedCount,
+        'retencion_configurada' => $retentionCount,
         'copia_secundaria_ok' => $secondaryOk,
         'copia_secundaria_ruta' => $secondaryDir !== '' ? $secondaryDir : null,
         'copia_secundaria_detalle' => $secondaryNote,
@@ -196,9 +222,46 @@ function runMostraBackup(string $backendRoot, string $secondaryDir = ''): array
     return $manifest;
 }
 
+function pruneOldSnapshots(string $backupsDir, int $keep): int
+{
+    $entries = @scandir($backupsDir);
+    if (!is_array($entries)) {
+        return 0;
+    }
+
+    $snapshots = [];
+    foreach ($entries as $entry) {
+        if (preg_match('/^mostra_\d{8}_\d{6}$/', $entry) === 1 && is_dir($backupsDir . '/' . $entry)) {
+            $snapshots[] = $entry;
+        }
+    }
+    rsort($snapshots);
+
+    $removed = 0;
+    foreach (array_slice($snapshots, $keep) as $oldName) {
+        $target = $backupsDir . '/' . $oldName;
+        $iter = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($target, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($iter as $item) {
+            if ($item->isDir()) {
+                @rmdir($item->getPathname());
+            } else {
+                @unlink($item->getPathname());
+            }
+        }
+        if (@rmdir($target)) {
+            $removed++;
+        }
+    }
+
+    return $removed;
+}
+
 if (PHP_SAPI === 'cli' && realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) {
     try {
-        $result = runMostraBackup($backendRoot, $secondaryDir);
+        $result = runMostraBackup($backendRoot, $secondaryDir, $retentionCount);
         echo json_encode(['ok' => true, 'data' => $result], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . PHP_EOL;
         exit(0);
     } catch (Throwable $e) {

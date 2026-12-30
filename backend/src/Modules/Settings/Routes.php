@@ -31,4 +31,8 @@ function registerSettingsRoutes(Router $router): void
     $router->get('/api/impuestos', 'PosCore\\Modules\\Settings\\listTaxesController', [$auth]);
     $router->post('/api/impuestos', 'PosCore\\Modules\\Settings\\createTaxController', [$auth, $manageSettings]);
     $router->put('/api/impuestos/{id}', 'PosCore\\Modules\\Settings\\updateTaxController', [$auth, $manageSettings]);
+
+    $router->get('/api/terminales', 'PosCore\\Modules\\Settings\\listTerminalsController', [$auth]);
+    $router->post('/api/terminales', 'PosCore\\Modules\\Settings\\createTerminalController', [$auth, $manageSettings]);
+    $router->put('/api/terminales/{id}', 'PosCore\\Modules\\Settings\\updateTerminalController', [$auth, $manageSettings]);
 }

@@ -12,6 +12,11 @@ import {
 import { catalogApi } from '../../shared/api/catalogApi';
 import { ApiClientError } from '../../shared/api/client';
 import {
+  getStationPrintAgentUrl,
+  getStationTerminalCode,
+  saveStationConfig,
+} from '../../shared/config/stationConfig';
+import {
   settingsApi,
   type ExchangeRateItem,
   type TaxItem,
@@ -283,6 +288,7 @@ export function SetupStep3AdminCash({ isAdmin, adminName, onNext }: SetupStep3Pr
     }
   };
 
+  const activeTerminalCode = getStationTerminalCode();
   return (
     <form
       id="setup-step-3-form"
@@ -292,7 +298,7 @@ export function SetupStep3AdminCash({ isAdmin, adminName, onNext }: SetupStep3Pr
       <div>
         <h1 className="text-[22px] font-bold text-ink-primary">Admin y caja</h1>
         <p className="mt-1 text-[13px] text-ink-secondary">
-          Configura cómo opera tu terminal principal CAJA-01 y el cuadre de turno.
+          Configura cómo opera tu terminal {activeTerminalCode} y el cuadre de turno.
         </p>
       </div>
 
@@ -301,7 +307,7 @@ export function SetupStep3AdminCash({ isAdmin, adminName, onNext }: SetupStep3Pr
           <p className="text-[14px] font-bold text-ink-primary">Administrador activo</p>
           <p className="text-[13px] text-ink-secondary">{adminName || 'Sesión no iniciada'}</p>
         </div>
-        <StatusBadge variant="brand">Terminal CAJA-01</StatusBadge>
+        <StatusBadge variant="brand">Terminal {activeTerminalCode}</StatusBadge>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -356,9 +362,7 @@ export interface SetupStep4Props {
 export function SetupStep4Printer({ isAdmin, onNext }: SetupStep4Props) {
   const { notify } = useToast();
   const [columns, setColumns] = useState('42');
-  const [agentUrl, setAgentUrl] = useState(
-    import.meta.env.VITE_PRINT_AGENT_URL?.trim() || 'http://127.0.0.1:9100',
-  );
+  const [agentUrl, setAgentUrl] = useState(getStationPrintAgentUrl);
   const [checking, setChecking] = useState(false);
   const [agentState, setAgentState] = useState<'idle' | 'online' | 'offline'>('idle');
 
@@ -381,6 +385,9 @@ export function SetupStep4Printer({ isAdmin, onNext }: SetupStep4Props) {
         signal: AbortSignal.timeout(2500),
       });
       setAgentState(res.ok ? 'online' : 'offline');
+      if (res.ok) {
+        saveStationConfig({ printAgentUrl: agentUrl });
+      }
       notify({
         variant: res.ok ? 'success' : 'warning',
         title: res.ok ? 'Agente de impresión en línea' : 'Agente sin respuesta',

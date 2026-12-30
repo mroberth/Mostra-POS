@@ -1,3 +1,7 @@
+import {
+  getStationPrintAgentUrl,
+  getStationPrinterMode,
+} from '../config/stationConfig';
 import { reportClientError } from '../diagnostics/errorReporter';
 
 export type PrinterMode = 'ninguno' | 'agente_escpos' | 'agente_fiscal';
@@ -77,6 +81,62 @@ export interface PrintReceiptPayload {
   pagos: ReceiptPaymentPayload[];
 }
 
+export interface ShiftReportCurrencyTotalsPayload {
+  efectivo_inicial: string | null;
+  ventas_efectivo_entradas: string | null;
+  ventas_efectivo_salidas: string | null;
+  ventas_efectivo_neto: string | null;
+  ingresos_manuales: string | null;
+  egresos_manuales: string | null;
+  otros_metodos_neto: string | null;
+  efectivo_esperado: string | null;
+  total_neto_moneda: string | null;
+}
+
+export interface ShiftReportPaymentFlowRowPayload {
+  moneda: 'VES' | 'USD';
+  metodo_pago: string;
+  total_entradas?: string;
+  total_salidas?: string;
+  monto_neto: string;
+}
+
+export interface PrintShiftReportPayload {
+  tipo: 'corte_parcial' | 'cierre_caja';
+  columnas?: number;
+  perfil_ancho?: '80mm_42col' | '58mm_32col';
+  abrir_cajon?: boolean;
+  cortar_papel?: boolean;
+  numero_documento: string;
+  sesion_caja_id: number;
+  terminal_codigo: string;
+  cajero_nombre: string;
+  fecha_apertura: string;
+  fecha_emision?: string;
+  fecha_cierre?: string;
+  tasa_bcv?: string | null;
+  tasa_cierre_bcv?: string | null;
+  comercio: {
+    nombre: string;
+    rif: string;
+    direccion?: string | null;
+    telefono?: string | null;
+    pie_ticket?: string | null;
+  };
+  resumen_ventas: {
+    ventas_completadas: number;
+    ventas_anuladas: number;
+  };
+  totales_ves: ShiftReportCurrencyTotalsPayload;
+  totales_usd: ShiftReportCurrencyTotalsPayload;
+  efectivo_contado_ves?: string | null;
+  efectivo_contado_usd?: string | null;
+  diferencia_ves?: string | null;
+  diferencia_usd?: string | null;
+  flujo_por_metodo: ShiftReportPaymentFlowRowPayload[];
+  notas_cierre?: string | null;
+}
+
 export interface PrintExecutionResult {
   printed: boolean;
   recoverable: boolean;
@@ -87,26 +147,42 @@ export interface PrintExecutionResult {
   errorMessage?: string;
 }
 
-const DEFAULT_AGENT_URL =
-  import.meta.env.VITE_PRINT_AGENT_URL?.trim() || 'http://127.0.0.1:9100';
-
 export class LocalAgentPrintAdapter {
-  private readonly agentUrl: string;
-  private readonly mode: PrinterMode;
+  private readonly fixedAgentUrl?: string;
+  private readonly fixedMode?: PrinterMode;
 
-  constructor(mode: PrinterMode = 'agente_escpos', agentUrl: string = DEFAULT_AGENT_URL) {
-    this.mode = mode;
-    this.agentUrl = agentUrl.replace(/\/+$/, '');
+  constructor(mode?: PrinterMode, agentUrl?: string) {
+    this.fixedMode = mode;
+    this.fixedAgentUrl = agentUrl ? agentUrl.replace(/\/+$/, '') : undefined;
+  }
+
+  private get mode(): PrinterMode {
+    return this.fixedMode ?? getStationPrinterMode();
+  }
+
+  private get agentUrl(): string {
+    return (this.fixedAgentUrl ?? getStationPrintAgentUrl()).replace(/\/+$/, '');
   }
 
   public async printReceipt(payload: PrintReceiptPayload): Promise<PrintExecutionResult> {
+    return this.sendDocument(payload, 'Ver PDF');
+  }
+
+  public async printShiftReport(payload: PrintShiftReportPayload): Promise<PrintExecutionResult> {
+    return this.sendDocument(payload, 'Descargar PDF');
+  }
+
+  private async sendDocument(
+    payload: PrintReceiptPayload | PrintShiftReportPayload,
+    pdfFallbackLabel: string,
+  ): Promise<PrintExecutionResult> {
     if (this.mode === 'ninguno') {
       return {
         printed: false,
         recoverable: true,
         fallbackHtmlPreviewAvailable: true,
         errorCode: 'PRINTER_DISABLED',
-        errorMessage: 'Terminal configurada sin impresora física. Usa Ver PDF para imprimir.',
+        errorMessage: `Terminal configurada sin impresora física. Usa ${pdfFallbackLabel} para imprimir.`,
       };
     }
 
@@ -134,7 +210,7 @@ export class LocalAgentPrintAdapter {
           recoverable: true,
           fallbackHtmlPreviewAvailable: true,
           errorCode: 'PRINT_AGENT_HTTP_ERROR',
-          errorMessage: `Error del agente de impresión (HTTP ${response.status}). Puedes reintentar o usar Ver PDF.`,
+          errorMessage: `Error del agente de impresión (HTTP ${response.status}). Puedes reintentar o usar ${pdfFallbackLabel}.`,
         };
       }
 
@@ -166,7 +242,7 @@ export class LocalAgentPrintAdapter {
         fallbackHtmlPreviewAvailable: true,
         errorCode: 'PRINT_AGENT_UNREACHABLE',
         errorMessage:
-          'No se detectó el agente de impresión local. La venta está guardada; usa Ver PDF o reintenta.',
+          `No se detectó el agente de impresión local. Puedes reintentar o usar ${pdfFallbackLabel}.`,
       };
     }
   }

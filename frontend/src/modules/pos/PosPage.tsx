@@ -14,6 +14,7 @@ import {
   MinusIcon,
   PackageIcon,
   PlusIcon,
+  PrinterIcon,
   SearchIcon,
   StarIcon,
   StateView,
@@ -41,6 +42,11 @@ import {
   type SaleDetail,
 } from '../../shared/api/salesApi';
 import { settingsApi } from '../../shared/api/settingsApi';
+import {
+  STATION_CHANGED_EVENT,
+  STATION_STORAGE_KEY,
+  getStationConfig,
+} from '../../shared/config/stationConfig';
 import { useLiveSync } from '../../shared/hooks/useLiveSync';
 import { Link, useRouter } from '../../shared/router/Router';
 import { decodeScaleEan13 } from '../../shared/scanning/ean13Scale';
@@ -64,7 +70,6 @@ import { calculateCart, resolveCatalogDisplayPrice } from './posMath';
 import { ProductPhotoModal } from './ProductPhotoModal';
 import { SaleSuccessModal } from './SaleSuccessModal';
 
-const DEFAULT_TERMINAL_CODE = 'CAJA-01';
 const LONG_PRESS_MS = 450;
 
 function formatShortName(fullName: string): string {
@@ -104,7 +109,27 @@ export function PosPage() {
   const { navigate } = useRouter();
   const { notify } = useToast();
 
+  // Estación / terminal configurada para este equipo (multi-caja)
+  const [station, setStation] = useState(() => getStationConfig());
+  const terminalCode = station.terminalCode;
+
+  useEffect(() => {
+    const syncStation = () => setStation(getStationConfig());
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STATION_STORAGE_KEY) syncStation();
+    };
+    window.addEventListener(STATION_CHANGED_EVENT, syncStation);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(STATION_CHANGED_EVENT, syncStation);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
   // Estado operativo de caja y configuración fiscal
+  const [printerStatus, setPrinterStatus] = useState<'online' | 'offline' | 'disabled'>(
+    station.printerMode === 'ninguno' ? 'disabled' : 'offline',
+  );
   const [activeSession, setActiveSession] = useState<CashSession | null>(null);
   const [availableDrawerUsd, setAvailableDrawerUsd] = useState<string | null>(null);
   const [igtfEnabled, setIgtfEnabled] = useState(false);
@@ -190,18 +215,18 @@ export function PosPage() {
   const refreshHeldTickets = useCallback(async () => {
     setHeldLoading(true);
     try {
-      const res = await salesApi.listHeldTickets(DEFAULT_TERMINAL_CODE);
+      const res = await salesApi.listHeldTickets(terminalCode);
       setHeldTickets(res.data);
     } catch {
       // Silencioso en carga inicial
     } finally {
       setHeldLoading(false);
     }
-  }, []);
+  }, [terminalCode]);
 
   const refreshCashSession = useCallback(async () => {
     try {
-      const res = await cashApi.getActiveSession(DEFAULT_TERMINAL_CODE);
+      const res = await cashApi.getActiveSession(terminalCode);
       setActiveSession(res.data);
       if (res.data) {
         try {
@@ -216,9 +241,40 @@ export function PosPage() {
     } catch {
       setActiveSession(null);
     }
-  }, []);
+  }, [terminalCode]);
 
   // Carga inicial de sesión, configuración, categorías, preferencias y tickets en espera
+  useEffect(() => {
+    if (station.printerMode === 'ninguno') {
+      setPrinterStatus('disabled');
+      return;
+    }
+
+    let active = true;
+    const probePrinter = async () => {
+      try {
+        const res = await fetch(`${station.printAgentUrl}/health`, {
+          signal: AbortSignal.timeout(2500),
+        });
+        if (active) setPrinterStatus(res.ok ? 'online' : 'offline');
+      } catch {
+        if (active) setPrinterStatus('offline');
+      }
+    };
+
+    void probePrinter();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void probePrinter();
+      }
+    }, 30000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [station.printAgentUrl, station.printerMode]);
+
   useEffect(() => {
     void loadSettingsSnapshot();
     void refreshCashSession();
@@ -233,7 +289,7 @@ export function PosPage() {
       .catch(() => {});
 
     void settingsApi
-      .getUserPreferences(DEFAULT_TERMINAL_CODE, controller.signal)
+      .getUserPreferences(terminalCode, controller.signal)
       .then((res) => {
         if (!controller.signal.aborted) {
           setFavoriteIds(res.data.productos_favoritos ?? []);
@@ -242,7 +298,7 @@ export function PosPage() {
       .catch(() => {});
 
     return () => controller.abort();
-  }, [loadSettingsSnapshot, refreshCashSession, refreshHeldTickets]);
+  }, [loadSettingsSnapshot, refreshCashSession, refreshHeldTickets, terminalCode]);
 
   // Carga de productos con debounce por búsqueda / categoría
   const fetchProducts = useCallback(
@@ -390,14 +446,14 @@ export function PosPage() {
       setFavoriteIds(nextFavs);
       try {
         await settingsApi.updateUserPreferences({
-          terminal_codigo: DEFAULT_TERMINAL_CODE,
+          terminal_codigo: terminalCode,
           productos_favoritos: nextFavs,
         });
       } catch {
         // Mantener en sesión local si falla red momentáneamente
       }
     },
-    [favoriteIds],
+    [favoriteIds, terminalCode],
   );
 
   // Escaneo unificado (HID + WebSocket print-agent + balanzas EAN-13)
@@ -447,6 +503,7 @@ export function PosPage() {
 
   useBarcodeScanner({
     enabled: !anyModalOpen,
+    agentUrl: station.printAgentUrl,
     onScan: (code) => {
       void handleBarcodeLookup(code);
     },
@@ -514,7 +571,7 @@ export function PosPage() {
 
     try {
       const res = await salesApi.createSale({
-        terminal_codigo: DEFAULT_TERMINAL_CODE,
+        terminal_codigo: terminalCode,
         cliente_id: customer?.id ?? null,
         modo_tarifa: priceMode,
         expected_exchange_rate: activeBcvRate,
@@ -573,7 +630,7 @@ export function PosPage() {
   const handleHoldCurrentTicket = async (label: string) => {
     try {
       await salesApi.createHeldTicket({
-        terminal_codigo: DEFAULT_TERMINAL_CODE,
+        terminal_codigo: terminalCode,
         etiqueta: label || null,
         datos_carrito: {
           items: cart,
@@ -710,7 +767,7 @@ export function PosPage() {
               className="cursor-pointer"
             >
               <StatusBadge variant="warning" dot>
-                Caja cerrada · Abrir
+                {terminalCode} cerrada · Abrir
               </StatusBadge>
             </button>
           )}
@@ -721,6 +778,33 @@ export function PosPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <span
+            title={
+              printerStatus === 'online'
+                ? `Impresora en línea (${station.printAgentUrl})`
+                : printerStatus === 'disabled'
+                  ? 'Sin impresora física (respaldo PDF)'
+                  : `Sin respuesta del agente de impresión (${station.printAgentUrl})`
+            }
+            className={[
+              'hidden md:inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border px-2 py-1 text-[11px] font-semibold',
+              printerStatus === 'online'
+                ? 'border-status-success-border bg-status-success-bg text-status-success'
+                : printerStatus === 'disabled'
+                  ? 'border-border-subtle bg-canvas text-ink-muted'
+                  : 'border-status-warning-border bg-status-warning-bg text-status-warning',
+            ].join(' ')}
+          >
+            <PrinterIcon size={14} />
+            <span>
+              {printerStatus === 'online'
+                ? 'Impresora'
+                : printerStatus === 'disabled'
+                  ? 'PDF'
+                  : 'Impr. offline'}
+            </span>
+          </span>
+
           <span
             className={[
               'hidden sm:inline-flex items-center rounded-[var(--radius-md)] border px-2.5 py-1 text-[12px] font-mono font-semibold tabular-nums',
@@ -1301,7 +1385,7 @@ export function PosPage() {
 
       <OpenCashSessionModal
         open={openSessionModalOpen}
-        terminalCode={DEFAULT_TERMINAL_CODE}
+        terminalCode={terminalCode}
         onOpened={(session) => {
           setActiveSession(session);
           setAvailableDrawerUsd(session.efectivo_inicial_usd);

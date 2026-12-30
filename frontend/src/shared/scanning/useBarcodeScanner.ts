@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getStationPrintAgentUrl } from '../config/stationConfig';
 
 export type ScannerConnectionState = 'connecting' | 'connected' | 'disconnected';
 export type ScannerSource = 'hid' | 'virtual';
@@ -25,9 +26,6 @@ export interface UseBarcodeScannerResult {
   lastScan: { codigo: string; meta: BarcodeScanMeta } | null;
   reconnect: () => void;
 }
-
-const DEFAULT_AGENT_URL =
-  import.meta.env.VITE_PRINT_AGENT_URL?.trim() || 'http://127.0.0.1:9100';
 
 function toWebSocketUrl(baseUrl: string): string {
   const clean = baseUrl.replace(/\/+$/, '');
@@ -66,11 +64,12 @@ export function useBarcodeScanner({
   onScan,
   enabled = true,
   enableWebSocket = true,
-  agentUrl = DEFAULT_AGENT_URL,
+  agentUrl,
   maxKeyIntervalMs = 50,
   minLength = 3,
   onStatusChange,
 }: UseBarcodeScannerOptions): UseBarcodeScannerResult {
+  const effectiveAgentUrl = agentUrl ?? getStationPrintAgentUrl();
   const [wsStatus, setWsStatus] = useState<ScannerConnectionState>(
     enableWebSocket ? 'connecting' : 'disconnected',
   );
@@ -177,7 +176,7 @@ export function useBarcodeScanner({
     let reconnectTimer: number | null = null;
     let retries = 0;
 
-    const wsUrl = toWebSocketUrl(agentUrl);
+    const wsUrl = toWebSocketUrl(effectiveAgentUrl);
 
     const scheduleReconnect = () => {
       if (disposed) return;
@@ -254,7 +253,7 @@ export function useBarcodeScanner({
         socket.close();
       }
     };
-  }, [agentUrl, enableWebSocket, connectAttempt, updateStatus]);
+  }, [effectiveAgentUrl, enableWebSocket, connectAttempt, updateStatus]);
 
   return {
     wsStatus,

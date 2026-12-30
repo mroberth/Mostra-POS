@@ -1079,4 +1079,200 @@ final class SettingsService
         }
         return $result;
     }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function listTerminals(bool $onlyActive = false): array
+    {
+        return $this->settingsRepo->listTerminals($onlyActive);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $actor
+     * @return array<string, mixed>
+     */
+    public function createTerminal(array $payload, array $actor, string $ip): array
+    {
+        $code = strtoupper(trim((string) ($payload['codigo'] ?? '')));
+        $name = trim((string) ($payload['nombre'] ?? ''));
+        $printerMode = strtolower(trim((string) ($payload['modo_impresora'] ?? 'agente_escpos')));
+        $agentUrlRaw = trim((string) ($payload['url_agente_impresora'] ?? ''));
+        $agentUrl = $agentUrlRaw !== '' ? rtrim($agentUrlRaw, '/') : null;
+        $warehouseRaw = $payload['almacen_por_defecto_id'] ?? null;
+        $warehouseId = $warehouseRaw !== null && $warehouseRaw !== '' ? (int) $warehouseRaw : null;
+
+        $errors = [];
+        $active = true;
+        try {
+            $active = array_key_exists('activo', $payload) ? self::parseStrictBool($payload['activo']) : true;
+        } catch (InvalidArgumentException $e) {
+            $errors['activo'] = $e->getMessage();
+        }
+
+        if ($code === '' || preg_match('/^[A-Z0-9_-]{2,30}$/', $code) !== 1) {
+            $errors['codigo'] = 'Codigo invalido (2-30 caracteres: mayusculas, numeros, guion o guion bajo, ej. CAJA-02).';
+        }
+        if ($name === '' || mb_strlen($name) > 80) {
+            $errors['nombre'] = 'El nombre de la caja es obligatorio (maximo 80 caracteres).';
+        }
+        if (!in_array($printerMode, ['ninguno', 'agente_escpos', 'agente_fiscal'], true)) {
+            $errors['modo_impresora'] = 'Modo de impresora invalido. Usa ninguno, agente_escpos o agente_fiscal.';
+        }
+        if ($agentUrl !== null) {
+            if (mb_strlen($agentUrl) > 255 || !filter_var($agentUrl, FILTER_VALIDATE_URL)) {
+                $errors['url_agente_impresora'] = 'Ingresa una URL valida (ej. http://127.0.0.1:9100).';
+            } else {
+                $scheme = strtolower((string) parse_url($agentUrl, PHP_URL_SCHEME));
+                if (!in_array($scheme, ['http', 'https'], true)) {
+                    $errors['url_agente_impresora'] = 'La URL del agente debe usar http:// o https://.';
+                }
+            }
+        }
+        if ($warehouseId !== null && ($warehouseId <= 0 || !$this->settingsRepo->warehouseExists($warehouseId))) {
+            $errors['almacen_por_defecto_id'] = 'El deposito/almacen seleccionado no existe o esta inactivo.';
+        }
+
+        if ($errors !== []) {
+            throw new ValidationException('Revisa los datos de la caja/terminal.', $errors);
+        }
+
+        if ($this->settingsRepo->existsTerminalCode($code)) {
+            throw new DomainException('Ya existe una caja/terminal con ese codigo.', 409, 'DUPLICATE_TERMINAL_CODE');
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $id = $this->settingsRepo->createTerminal(
+                code: $code,
+                name: $name,
+                defaultWarehouseId: $warehouseId,
+                printerMode: $printerMode,
+                printerAgentUrl: $agentUrl,
+                active: $active,
+            );
+            $created = $this->settingsRepo->findTerminalById($id);
+
+            $this->auditLogger->record(
+                userId: (int) ($actor['id'] ?? 0),
+                action: 'terminal.crear',
+                entityType: 'terminales',
+                entityId: $id,
+                before: null,
+                after: $created,
+                ipAddress: $ip,
+            );
+            $this->pdo->commit();
+
+            return $created ?? [];
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $actor
+     * @return array<string, mixed>
+     */
+    public function updateTerminal(int $id, array $payload, array $actor, string $ip): array
+    {
+        if ($id <= 0) {
+            throw new NotFoundException('Caja/terminal no encontrada.');
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $existing = $this->settingsRepo->findTerminalById($id, forUpdate: true);
+            if ($existing === null) {
+                throw new NotFoundException('Caja/terminal no encontrada.');
+            }
+
+            $name = array_key_exists('nombre', $payload)
+                ? trim((string) $payload['nombre'])
+                : (string) $existing['nombre'];
+            $printerMode = array_key_exists('modo_impresora', $payload)
+                ? strtolower(trim((string) $payload['modo_impresora']))
+                : (string) $existing['modo_impresora'];
+            $agentUrl = $existing['url_agente_impresora'];
+            if (array_key_exists('url_agente_impresora', $payload)) {
+                $rawUrl = trim((string) ($payload['url_agente_impresora'] ?? ''));
+                $agentUrl = $rawUrl !== '' ? rtrim($rawUrl, '/') : null;
+            }
+            $warehouseId = $existing['almacen_por_defecto_id'];
+            if (array_key_exists('almacen_por_defecto_id', $payload)) {
+                $rawWh = $payload['almacen_por_defecto_id'];
+                $warehouseId = $rawWh !== null && $rawWh !== '' ? (int) $rawWh : null;
+            }
+
+            $errors = [];
+            $active = (bool) $existing['activo'];
+            if (array_key_exists('activo', $payload)) {
+                try {
+                    $active = self::parseStrictBool($payload['activo']);
+                } catch (InvalidArgumentException $e) {
+                    $errors['activo'] = $e->getMessage();
+                }
+            }
+
+            if ($name === '' || mb_strlen($name) > 80) {
+                $errors['nombre'] = 'El nombre de la caja es obligatorio (maximo 80 caracteres).';
+            }
+            if (!in_array($printerMode, ['ninguno', 'agente_escpos', 'agente_fiscal'], true)) {
+                $errors['modo_impresora'] = 'Modo de impresora invalido. Usa ninguno, agente_escpos o agente_fiscal.';
+            }
+            if ($agentUrl !== null) {
+                if (mb_strlen($agentUrl) > 255 || !filter_var($agentUrl, FILTER_VALIDATE_URL)) {
+                    $errors['url_agente_impresora'] = 'Ingresa una URL valida (ej. http://127.0.0.1:9100).';
+                } else {
+                    $scheme = strtolower((string) parse_url($agentUrl, PHP_URL_SCHEME));
+                    if (!in_array($scheme, ['http', 'https'], true)) {
+                        $errors['url_agente_impresora'] = 'La URL del agente debe usar http:// o https://.';
+                    }
+                }
+            }
+            if ($warehouseId !== null && ($warehouseId <= 0 || !$this->settingsRepo->warehouseExists($warehouseId))) {
+                $errors['almacen_por_defecto_id'] = 'El deposito/almacen seleccionado no existe o esta inactivo.';
+            }
+            if (!$active && (bool) $existing['activo'] && $this->settingsRepo->countActiveTerminals($id) === 0) {
+                $errors['activo'] = 'Debe existir al menos una caja/terminal activa en el sistema.';
+            }
+
+            if ($errors !== []) {
+                throw new ValidationException('Revisa los datos de la caja/terminal.', $errors);
+            }
+
+            $this->settingsRepo->updateTerminal(
+                id: $id,
+                name: $name,
+                defaultWarehouseId: $warehouseId,
+                printerMode: $printerMode,
+                printerAgentUrl: $agentUrl,
+                active: $active,
+            );
+            $updated = $this->settingsRepo->findTerminalById($id);
+
+            $this->auditLogger->record(
+                userId: (int) ($actor['id'] ?? 0),
+                action: 'terminal.actualizar',
+                entityType: 'terminales',
+                entityId: $id,
+                before: $existing,
+                after: $updated,
+                ipAddress: $ip,
+            );
+            $this->pdo->commit();
+
+            return $updated ?? [];
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
 }

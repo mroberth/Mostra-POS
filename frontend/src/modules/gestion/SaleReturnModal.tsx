@@ -9,6 +9,7 @@ import {
   useToast,
 } from '../../design-system';
 import { ApiClientError } from '../../shared/api/client';
+import { getStationTerminalCode } from '../../shared/config/stationConfig';
 import {
   creditNotesApi,
   type SaleAdjustmentsResponse,
@@ -27,8 +28,6 @@ export interface SaleReturnModalProps {
   onClose: () => void;
   onChanged: () => void;
 }
-
-const DEFAULT_TERMINAL = 'CAJA-01';
 
 /**
  * Modal de Devoluciones parciales (Notas de crédito internas) conectado a /api/ventas/{id}/notas*.
@@ -115,7 +114,7 @@ export function SaleReturnModal({ sale, onClose, onChanged }: SaleReturnModalPro
     setSubmitting(true);
     try {
       const res = await creditNotesApi.createCreditNote(sale.id, {
-        terminal_codigo: DEFAULT_TERMINAL,
+        terminal_codigo: getStationTerminalCode(),
         motivo: reason.trim(),
         metodo_reembolso: refundMethod,
         referencia_reembolso: refundRef.trim() || null,

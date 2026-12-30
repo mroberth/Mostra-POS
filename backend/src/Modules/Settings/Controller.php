@@ -110,3 +110,24 @@ function updateUserPreferencesController(Request $request): void
     $result = buildSettingsService()->updateUserPreferences($request->json(), $actor);
     Response::json($result, 200);
 }
+
+function listTerminalsController(Request $request): void
+{
+    $onlyActive = $request->query('solo_activas') === '1' || $request->query('solo_activas') === 'true';
+    Response::json(buildSettingsService()->listTerminals($onlyActive), 200);
+}
+
+function createTerminalController(Request $request): void
+{
+    $actor = $request->user() ?? [];
+    $result = buildSettingsService()->createTerminal($request->json(), $actor, $request->ip());
+    Response::json($result, 201);
+}
+
+function updateTerminalController(Request $request): void
+{
+    $actor = $request->user() ?? [];
+    $id = (int) ($request->param('id') ?? '0');
+    $result = buildSettingsService()->updateTerminal($id, $request->json(), $actor, $request->ip());
+    Response::json($result, 200);
+}

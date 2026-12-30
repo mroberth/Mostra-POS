@@ -38,7 +38,8 @@ export class ApiClientError extends Error {
   }
 }
 
-const rawBaseUrl = import.meta.env.VITE_API_URL?.trim() || 'http://127.0.0.1:8000';
+// Si VITE_API_URL no está definido, usa el mismo origen (Nginx/Caddy en producción o proxy de Vite en dev LAN).
+const rawBaseUrl = import.meta.env.VITE_API_URL?.trim() ?? '';
 export const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 
 export const AUTH_TOKEN_STORAGE_KEY = 'mostra_auth_token';
@@ -98,7 +99,7 @@ export function resolveMediaUrl(relativePath: string | null | undefined): string
     return relativePath;
   }
   const normalized = relativePath.startsWith('/') ? relativePath : `/${relativePath}`;
-  return `${API_BASE_URL}${normalized}`;
+  return API_BASE_URL ? `${API_BASE_URL}${normalized}` : normalized;
 }
 
 export interface RequestOptions extends Omit<RequestInit, 'body' | 'method'> {
