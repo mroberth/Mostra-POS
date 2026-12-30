@@ -19,6 +19,7 @@ import {
 } from '../../design-system';
 import { resolveMediaUrl } from '../../shared/api/client';
 import { useLiveSync } from '../../shared/hooks/useLiveSync';
+import { HelpTriggerButton } from '../../shared/help';
 import { Link, useRouter } from '../../shared/router/Router';
 import { formatRateBCVCompact } from '../../shared/utils/money';
 import { useAuth } from '../auth/AuthContext';
@@ -135,7 +136,7 @@ export function GestionLayout({ title, subtitle, children }: GestionLayoutProps)
       </div>
 
       {/* Navegacion agrupada en 4 categorias */}
-      <nav aria-label="Navegación de gestión" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+      <nav data-tour="gestion-nav" aria-label="Navegación de gestión" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {GESTION_NAV_GROUPS.map((group) => (
           <div key={group.title}>
             <p className="px-3 mb-1.5 text-[11px] font-semibold text-ink-muted">
@@ -174,6 +175,7 @@ export function GestionLayout({ title, subtitle, children }: GestionLayoutProps)
       {/* Pie de barra lateral: Abrir Caja (POS) en otra pestana + Usuario */}
       <div className="border-t border-border-subtle p-3 space-y-2.5">
         <a
+          data-tour="gestion-open-pos"
           href="/caja"
           target="_blank"
           rel="noreferrer"
@@ -260,6 +262,7 @@ export function GestionLayout({ title, subtitle, children }: GestionLayoutProps)
           <div className="flex items-center gap-3 shrink-0">
             {/* Indicador En vivo conectado a GET /api/sistema/pulso */}
             <button
+              data-tour="gestion-live"
               type="button"
               onClick={() => void liveSync.refreshNow()}
               title="Actualizar pulso ahora"
@@ -294,6 +297,7 @@ export function GestionLayout({ title, subtitle, children }: GestionLayoutProps)
 
             {/* Chip tasa BCV vigente */}
             <Link
+              data-tour="gestion-bcv"
               to="/gestion/tasa-bcv"
               className={[
                 'inline-flex items-center rounded-[var(--radius-md)] border px-3 py-1.5 text-[12px] sm:text-[13px] font-mono font-semibold tabular-nums transition-colors',
@@ -304,10 +308,12 @@ export function GestionLayout({ title, subtitle, children }: GestionLayoutProps)
             >
               {bcvRateText}
             </Link>
+
+            <HelpTriggerButton compact />
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto">{children}</main>
+        <main data-tour="gestion-main" className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto">{children}</main>
       </div>
     </div>
   );

@@ -6,14 +6,11 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  ActivityIcon,
   AlertCircleIcon,
   AlertTriangleIcon,
   ArrowRightIcon,
   Button,
-  CreditCardIcon,
   DmrAttribution,
-  DollarCircleIcon,
   EyeIcon,
   EyeOffIcon,
   InputField,
@@ -22,7 +19,9 @@ import {
   MostraSoftwareBadge,
   StoreMark,
 } from "../../design-system";
+import mostraMarkLight from "../../assets/mostra-mark-light.png";
 import { ApiClientError, resolveMediaUrl } from "../../shared/api/client";
+import { useHelp } from "../../shared/help";
 import { useLiveSync } from "../../shared/hooks/useLiveSync";
 import { Link, useRouter } from "../../shared/router/Router";
 import { formatRateBCVCompact } from "../../shared/utils/money";
@@ -83,6 +82,7 @@ function buildShortCashierLabel(fullName: string, roleCode: string): string {
 export function LoginPage() {
   const { branding, sessionNotice, clearSessionNotice, login } = useAuth();
   const { navigate } = useRouter();
+  const { openHelp } = useHelp();
   const liveSync = useLiveSync({ mode: "public" });
 
   const [username, setUsername] = useState("");
@@ -258,75 +258,156 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[46%_54%] bg-canvas">
-      {/* Panel izquierdo Navy (#0A1136) — Identidad real del comercio */}
-      <aside className="relative bg-hero-bg text-brand-primary-fg flex flex-col justify-between gap-3 lg:gap-0 px-5 py-4 sm:px-8 sm:py-5 lg:px-11 lg:py-10">
+      {/* Panel izquierdo Navy (#0A1136) — Marca Mostra + arquitectura geométrica del escudo */}
+      <aside className="relative overflow-hidden bg-hero-bg text-brand-primary-fg flex flex-col justify-between gap-4 lg:gap-0 px-5 py-4 sm:px-8 sm:py-5 lg:px-12 lg:py-10">
         {/* Franja superior acento mint (#26D3B4) */}
-        <div className="absolute top-0 inset-x-0 h-1 bg-brand-accent" />
+        <div className="absolute top-0 inset-x-0 h-[3px] bg-brand-accent z-20" />
 
-        {/* Logo o monograma automatico + Nombre y RIF del comercio */}
-        <div className="flex items-center gap-3.5">
-          <StoreMark name={storeName} logoUrl={logoUrl} size="lg" tone="mint" />
-          <div className="min-w-0">
-            <p className="text-[16px] font-bold tracking-tight text-brand-primary-fg truncate">
-              {storeName}
-            </p>
-            <p className="text-[12px] font-mono text-[var(--hero-muted)] truncate">
-              {storeMeta || "Punto de venta en red local"}
-            </p>
-          </div>
-        </div>
+        {/* Silueta geométrica derivada del escudo hexagonal de Mostra (trazo vectorial exacto, sin blur ni glow) */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 440 680"
+          fill="none"
+          className="hidden lg:block pointer-events-none select-none absolute -right-12 top-1/2 -translate-y-1/2 h-[108%] w-auto"
+        >
+          {/* Hexágonos concéntricos (punta arriba, fieles al contorno del logotipo Mostra) */}
+          <polygon
+            points="360,-20 692,188 692,604 360,812 28,604 28,188"
+            stroke="var(--hero-line-subtle)"
+            strokeWidth="1"
+          />
+          <polygon
+            points="360,72 612,230 612,546 360,704 108,546 108,230"
+            stroke="var(--hero-line-mid)"
+            strokeWidth="1"
+          />
+          <polygon
+            points="360,164 532,272 532,488 360,596 188,488 188,272"
+            stroke="var(--hero-line-accent)"
+            strokeWidth="1"
+          />
+          <polygon
+            points="360,254 452,312 452,428 360,486 268,428 268,312"
+            stroke="var(--hero-line-mid)"
+            strokeWidth="1"
+          />
+          {/* Ejes estructurales sutiles */}
+          <line x1="28" y1="188" x2="188" y2="272" stroke="var(--hero-line-subtle)" strokeWidth="1" />
+          <line x1="28" y1="604" x2="188" y2="488" stroke="var(--hero-line-subtle)" strokeWidth="1" />
+          <line x1="360" y1="-20" x2="360" y2="164" stroke="var(--hero-line-subtle)" strokeWidth="1" />
+          <line x1="360" y1="596" x2="360" y2="812" stroke="var(--hero-line-subtle)" strokeWidth="1" />
+          {/* Un único acento vertical en menta sobre la arista interior */}
+          <line
+            x1="188"
+            y1="272"
+            x2="188"
+            y2="488"
+            stroke="var(--brand-accent)"
+            strokeOpacity="0.42"
+            strokeWidth="1.5"
+          />
+        </svg>
 
-        {/* Propuesta de valor (oculta en móvil para mantener el login sobre el pliegue) */}
-        <div className="hidden lg:block max-w-md">
-          <div className="h-[3px] w-9 rounded-full bg-brand-accent mb-6" />
-          <h1 className="text-[34px] font-bold leading-[1.15] tracking-tight text-brand-primary-fg">
-            Control total de tu caja y negocio en un solo lugar.
-          </h1>
-
-          <ul className="mt-8 space-y-4">
-            <li className="flex items-center gap-3.5 text-[14px] text-[var(--hero-subtext)]">
-              <span className="h-9 w-9 rounded-[var(--radius-md)] bg-[var(--hero-surface-soft)] border border-[var(--hero-border-soft)] text-brand-accent flex items-center justify-center shrink-0">
-                <DollarCircleIcon size={18} />
-              </span>
-              <span>Ventas rápidas en $ y Bs. con tasa BCV al día</span>
-            </li>
-            <li className="flex items-center gap-3.5 text-[14px] text-[var(--hero-subtext)]">
-              <span className="h-9 w-9 rounded-[var(--radius-md)] bg-[var(--hero-surface-soft)] border border-[var(--hero-border-soft)] text-brand-accent flex items-center justify-center shrink-0">
-                <CreditCardIcon size={18} />
-              </span>
-              <span>Funciona en red local, incluso si cae internet</span>
-            </li>
-            <li className="flex items-center gap-3.5 text-[14px] text-[var(--hero-subtext)]">
-              <span className="h-9 w-9 rounded-[var(--radius-md)] bg-[var(--hero-surface-soft)] border border-[var(--hero-border-soft)] text-brand-accent flex items-center justify-center shrink-0">
-                <ActivityIcon size={18} />
-              </span>
-              <span>Cuadre de caja exacto y movimientos en tiempo real</span>
-            </li>
-          </ul>
-        </div>
-
-        {/* Pie de telemetria LAN + Tasa BCV vigente */}
-        <div className="pt-3 lg:pt-5 border-t border-[var(--hero-border-soft)] flex flex-wrap items-center justify-between gap-2 lg:gap-3 text-[11px] sm:text-[12px] font-mono tabular-nums">
-          <div className="flex items-center gap-2 text-[var(--hero-subtext)]">
-            <span
-              className={[
-                "h-2 w-2 rounded-full shrink-0",
-                serverOnline
-                  ? "bg-brand-accent"
-                  : serverChecking
-                    ? "bg-brand-interactive animate-pulse"
-                    : "bg-status-danger",
-              ].join(" ")}
+        {/* Marca principal del software: Mostra (emblema blanco directo sobre Navy, sin caja pegada) */}
+        <div className="relative z-10 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <img
+              src={mostraMarkLight}
+              alt="Mostra"
+              className="h-11 w-11 sm:h-12 sm:w-12 shrink-0 object-contain"
             />
-            <span>
-              {serverOnline
-                ? "Servidor local en línea"
-                : serverChecking
-                  ? "Verificando servidor local…"
-                  : "Sin conexión con servidor local"}
+            <div className="min-w-0">
+              <p className="text-[24px] sm:text-[26px] font-bold tracking-[-0.03em] text-brand-primary-fg leading-none">
+                Mostra
+              </p>
+              <p className="mt-1 text-[12px] font-medium text-[var(--hero-muted)] truncate">
+                Sistema de punto de venta
+              </p>
+            </div>
+          </div>
+
+          {/* Identidad compacta del comercio en móvil / tablet */}
+          <div className="flex lg:hidden items-center gap-2 min-w-0 max-w-[46%]">
+            <StoreMark name={storeName} logoUrl={logoUrl} size="sm" tone="mint" />
+            <span className="text-[12px] font-semibold text-brand-primary-fg truncate">
+              {storeName}
             </span>
           </div>
-          <span className="text-brand-accent font-semibold">{bcvLabel}</span>
+        </div>
+
+        {/* Declaración directa + tabla de especificaciones en líneas finas (sin tarjetas ni cajas de íconos) */}
+        <div className="relative z-10 hidden lg:block max-w-[410px] my-8">
+          <h1 className="text-[36px] xl:text-[40px] font-bold leading-[1.08] tracking-[-0.035em] text-brand-primary-fg text-balance">
+            Punto de venta y gestión en red local.
+          </h1>
+
+          <dl className="mt-10 border-t border-[var(--hero-border-soft)] divide-y divide-[var(--hero-border-soft)]">
+            <div className="py-3.5 flex items-baseline gap-5">
+              <dt className="w-[88px] shrink-0 font-mono text-[12px] font-medium text-brand-accent tabular-nums">
+                USD / Bs.
+              </dt>
+              <dd className="text-[13px] leading-snug text-[var(--hero-subtext)]">
+                Cobro mixto e IGTF con tasa BCV vigente
+              </dd>
+            </div>
+            <div className="py-3.5 flex items-baseline gap-5">
+              <dt className="w-[88px] shrink-0 font-mono text-[12px] font-medium text-brand-accent tabular-nums">
+                LAN local
+              </dt>
+              <dd className="text-[13px] leading-snug text-[var(--hero-subtext)]">
+                Opera sin interrupciones aunque caiga internet
+              </dd>
+            </div>
+            <div className="py-3.5 flex items-baseline gap-5">
+              <dt className="w-[88px] shrink-0 font-mono text-[12px] font-medium text-brand-accent tabular-nums">
+                Corte X / Z
+              </dt>
+              <dd className="text-[13px] leading-snug text-[var(--hero-subtext)]">
+                Cuadre separado por gaveta y turno de caja
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* Identidad del comercio + estado del servidor local (plano sobre Navy, sin tarjeta de cristal ni kicker) */}
+        <div className="relative z-10">
+          <div className="hidden lg:flex items-center gap-3.5 pt-4 border-t border-[var(--hero-border-soft)]">
+            <StoreMark name={storeName} logoUrl={logoUrl} size="md" tone="mint" />
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold tracking-[-0.01em] text-brand-primary-fg truncate leading-snug">
+                {storeName}
+              </p>
+              <p className="text-[12px] font-mono text-[var(--hero-muted)] truncate">
+                {storeMeta || "Red local configurada"}
+              </p>
+            </div>
+          </div>
+
+          <div
+            data-tour="login-status"
+            className="pt-3 lg:mt-4 lg:pt-3.5 border-t border-[var(--hero-border-soft)] flex flex-wrap items-center justify-between gap-2 lg:gap-3 text-[11px] sm:text-[12px] font-mono tabular-nums"
+          >
+            <div className="flex items-center gap-2 text-[var(--hero-subtext)]">
+              <span
+                className={[
+                  "h-2 w-2 rounded-full shrink-0",
+                  serverOnline
+                    ? "bg-brand-accent"
+                    : serverChecking
+                      ? "bg-brand-interactive animate-pulse"
+                      : "bg-status-danger",
+                ].join(" ")}
+              />
+              <span>
+                {serverOnline
+                  ? "Servidor local en línea"
+                  : serverChecking
+                    ? "Verificando servidor local…"
+                    : "Sin conexión con servidor local"}
+              </span>
+            </div>
+            <span className="text-brand-accent font-semibold">{bcvLabel}</span>
+          </div>
         </div>
       </aside>
 
@@ -370,6 +451,7 @@ export function LoginPage() {
             )}
 
             <form
+              data-tour="login-form"
               onSubmit={(e) => void handleSubmit(e)}
               noValidate
               className="space-y-4"
@@ -447,7 +529,7 @@ export function LoginPage() {
             </form>
 
             {/* Cambio rapido de turno en caja (PIN) */}
-            <div className="mt-6 pt-5 border-t border-border-subtle">
+            <div data-tour="login-pin" className="mt-6 pt-5 border-t border-border-subtle">
               <p className="text-[12px] font-medium text-ink-secondary mb-3">
                 Cambio rápido de turno en caja (PIN)
               </p>
@@ -493,6 +575,14 @@ export function LoginPage() {
           >
             Asistente inicial
           </Link>
+          <span className="hidden sm:inline text-ink-disabled">·</span>
+          <button
+            type="button"
+            onClick={() => openHelp("screen")}
+            className="text-[12px] font-medium text-brand-interactive hover:text-brand-interactive-hover transition-colors cursor-pointer"
+          >
+            Ayuda (F1)
+          </button>
         </footer>
       </main>
 

@@ -48,6 +48,7 @@ import {
   getStationConfig,
 } from '../../shared/config/stationConfig';
 import { useLiveSync } from '../../shared/hooks/useLiveSync';
+import { HelpTriggerButton } from '../../shared/help';
 import { Link, useRouter } from '../../shared/router/Router';
 import { decodeScaleEan13 } from '../../shared/scanning/ean13Scale';
 import { useBarcodeScanner } from '../../shared/scanning/useBarcodeScanner';
@@ -806,6 +807,7 @@ export function PosPage() {
           </span>
 
           <span
+            data-tour="pos-bcv"
             className={[
               'hidden sm:inline-flex items-center rounded-[var(--radius-md)] border px-2.5 py-1 text-[12px] font-mono font-semibold tabular-nums',
               liveSync.pulse?.tasa_bcv?.esta_vencida
@@ -817,6 +819,7 @@ export function PosPage() {
           </span>
 
           <button
+            data-tour="pos-held"
             type="button"
             onClick={() => {
               void refreshHeldTickets();
@@ -836,6 +839,8 @@ export function PosPage() {
               </Button>
             </Link>
           )}
+
+          <HelpTriggerButton compact />
 
           <button
             type="button"
@@ -891,7 +896,7 @@ export function PosPage() {
         >
           {/* Fila Buscador F2 + Toggle Detal / Mayor F10 */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-            <form onSubmit={handleSearchSubmit} className="flex-1 min-w-0">
+            <form data-tour="pos-search" onSubmit={handleSearchSubmit} className="flex-1 min-w-0">
               <div className="h-[44px] rounded-[var(--radius-md)] border border-border-strong bg-surface px-3 flex items-center gap-2 focus-within:border-border-focus focus-within:shadow-[var(--focus-ring)] transition-shadow">
                 <SearchIcon size={18} className="text-ink-muted shrink-0" />
                 <input
@@ -910,6 +915,7 @@ export function PosPage() {
 
             {/* Toggle Detal / Mayor · F10 */}
             <div
+              data-tour="pos-price-mode"
               role="group"
               aria-label="Modo de precio"
               className="h-[44px] rounded-[var(--radius-md)] border border-border-subtle bg-surface p-1 flex items-center gap-1 shrink-0"
@@ -991,7 +997,7 @@ export function PosPage() {
           </div>
 
           {/* Grilla 3x3 scrollable */}
-          <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+          <div data-tour="pos-grid" className="flex-1 min-h-0 overflow-y-auto pr-0.5">
             {productsLoading ? (
               <StateView status="loading" rows={4} />
             ) : productsError ? (
@@ -1151,7 +1157,7 @@ export function PosPage() {
           ].join(' ')}
         >
           {/* Cabecera Cliente F4 */}
-          <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between gap-2 shrink-0">
+          <div data-tour="pos-customer" className="px-4 py-3 border-b border-border-subtle flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <UserIcon size={16} className="text-brand-interactive shrink-0" />
               <div className="min-w-0">
@@ -1261,7 +1267,7 @@ export function PosPage() {
           </div>
 
           {/* Bloque fijo de totales y CTA Cobrar · F8 */}
-          <div className="shrink-0 border-t border-border-subtle bg-surface px-4 py-3 space-y-2.5">
+          <div data-tour="pos-totals" className="shrink-0 border-t border-border-subtle bg-surface px-4 py-3 space-y-2.5">
             <div className="space-y-1 text-[12px] tabular-nums">
               <div className="flex justify-between text-ink-secondary">
                 <span>Subtotal ({totalArticlesCount} artículos)</span>
@@ -1317,6 +1323,7 @@ export function PosPage() {
                 Espera · F6
               </Button>
               <Button
+                data-tour="pos-charge"
                 variant="primary"
                 size="pos"
                 onClick={handleOpenChargeModal}
@@ -1349,6 +1356,9 @@ export function PosPage() {
           </span>
           <span>
             <strong className="text-ink-secondary">Esc</strong> Limpiar
+          </span>
+          <span>
+            <strong className="text-ink-secondary">F1</strong> Ayuda
           </span>
         </div>
         <span>Mostra POS · Red LAN local</span>

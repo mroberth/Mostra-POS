@@ -435,3 +435,30 @@ export function EditIcon({ size = 16, className, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function HelpCircleIcon({ size = 18, className, ...props }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)} {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+      <line x1="12" x2="12.01" y1="17" y2="17" />
+    </svg>
+  );
+}
+
+export function CompassIcon({ size = 16, className, ...props }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)} {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+    </svg>
+  );
+}
+
+export function ChevronDownIcon({ size = 16, className, ...props }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)} {...props}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}

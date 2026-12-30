@@ -41,6 +41,9 @@
 
   /* Hero / Panel de marca oscuro (exclusivo Login y tarjeta preview cabecera) */
   --hero-bg: #0A1136;
+  --hero-line-subtle: rgba(255, 255, 255, 0.06);
+  --hero-line-mid: rgba(255, 255, 255, 0.10);
+  --hero-line-accent: rgba(0, 139, 165, 0.34);
   --hero-subtext: rgba(248, 249, 250, 0.80);
   --hero-muted: rgba(248, 249, 250, 0.62);
   --hero-surface-soft: rgba(255, 255, 255, 0.08);

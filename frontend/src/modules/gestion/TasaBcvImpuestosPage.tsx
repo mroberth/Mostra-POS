@@ -21,6 +21,7 @@ import {
   parseFlexibleDecimalInput,
 } from '../../shared/utils/localeVe';
 import { formatRateBCV } from '../../shared/utils/money';
+import { HelpTip } from '../../shared/help';
 import { GestionLayout } from './GestionLayout';
 
 /**
@@ -353,7 +354,15 @@ export function TasaBcvImpuestosPage() {
               {/* Switch IGTF (3% divisas) */}
               <div className="py-4 last:pb-0 flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-[14px] font-bold text-ink-primary">IGTF (3% en divisas)</p>
+                  <p className="inline-flex items-center gap-1.5 text-[14px] font-bold text-ink-primary">
+                    <span>IGTF (3% en divisas)</span>
+                    <HelpTip
+                      title="IGTF (3% divisas)"
+                      content="Cuando está activo, se cobra automáticamente solo sobre los pagos en moneda extranjera. Nunca se suma a pagos en bolívares."
+                      example="Pago $20,00 USD → IGTF $0,60 → Total $20,60"
+                      glossaryQuery="IGTF"
+                    />
+                  </p>
                   <p className="text-[12px] text-ink-muted">
                     Solo se suma sobre la parte pagada en dólares (Efectivo $ o Zelle).
                   </p>

@@ -3,6 +3,7 @@ import { StateView, ToastProvider } from './design-system';
 import { AuthProvider, useAuth } from './modules/auth/AuthContext';
 import { LoginPage } from './modules/auth/LoginPage';
 import { ModeSelectorPage } from './modules/auth/ModeSelectorPage';
+import { HelpDrawer, HelpProvider } from './shared/help';
 import { RouterProvider, useRouter } from './shared/router/Router';
 
 // Code-splitting por módulo para carga instantánea en LAN
@@ -174,9 +175,12 @@ export function App() {
     <ToastProvider>
       <AuthProvider>
         <RouterProvider>
-          <Suspense fallback={<RouteLoader />}>
-            <AppRoutes />
-          </Suspense>
+          <HelpProvider>
+            <Suspense fallback={<RouteLoader />}>
+              <AppRoutes />
+            </Suspense>
+            <HelpDrawer />
+          </HelpProvider>
         </RouterProvider>
       </AuthProvider>
     </ToastProvider>

@@ -26,6 +26,7 @@ import {
   decToVes,
 } from '../../shared/utils/decimal';
 import { formatRateBCVCompact, formatUSD, formatVES } from '../../shared/utils/money';
+import { HelpTip } from '../../shared/help';
 import {
   buildChangeSuggestions,
   type CashRoundingStep,
@@ -765,12 +766,20 @@ export function PaymentModal({
 
               {igtfEnabled && (
                 <div className="flex justify-between text-[13px] tabular-nums gap-2">
-                  <span className="text-ink-secondary">
-                    IGTF ({igtfRatePercent}%
-                    {decIsPositive(summary.baseIgtfUsd, 2)
-                      ? ` sobre ${formatUSD(summary.baseIgtfUsd)} divisas`
-                      : ' divisas'}
-                    )
+                  <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                    <span>
+                      IGTF ({igtfRatePercent}%
+                      {decIsPositive(summary.baseIgtfUsd, 2)
+                        ? ` sobre ${formatUSD(summary.baseIgtfUsd)} divisas`
+                        : ' divisas'}
+                      )
+                    </span>
+                    <HelpTip
+                      title="IGTF (3% divisas)"
+                      content="Solo se aplica a la parte pagada en moneda extranjera (Efectivo USD, Zelle, etc.). Los pagos en bolívares están exentos."
+                      example="Si el cliente paga $10,00 USD en efectivo, se suman $0,30 de IGTF."
+                      glossaryQuery="IGTF"
+                    />
                   </span>
                   <span
                     className={[

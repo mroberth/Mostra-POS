@@ -11,6 +11,7 @@ import {
 } from '../../design-system';
 import { resolveMediaUrl } from '../../shared/api/client';
 import { useLiveSync } from '../../shared/hooks/useLiveSync';
+import { HelpTriggerButton } from '../../shared/help';
 import { useRouter } from '../../shared/router/Router';
 import { formatRateBCVCompact, formatUSD } from '../../shared/utils/money';
 import { useAuth } from './AuthContext';
@@ -93,6 +94,8 @@ export function ModeSelectorPage() {
             </span>
           </div>
 
+          <HelpTriggerButton compact />
+
           <Button
             variant="secondary"
             size="sm"
@@ -119,7 +122,7 @@ export function ModeSelectorPage() {
         {/* 2 tarjetas lado a lado */}
         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-[840px]">
           {/* Tarjeta 1: Abrir Caja (POS) — Destacada con borde Teal y unico CTA Navy dominante */}
-          <section className="rounded-[var(--radius-xl)] border-2 border-brand-interactive bg-surface p-6 flex flex-col justify-between gap-6">
+          <section data-tour="mode-pos" className="rounded-[var(--radius-xl)] border-2 border-brand-interactive bg-surface p-6 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="h-11 w-11 rounded-[var(--radius-lg)] bg-brand-accent-soft text-brand-interactive flex items-center justify-center shrink-0">
@@ -189,7 +192,7 @@ export function ModeSelectorPage() {
           </section>
 
           {/* Tarjeta 2: Ir a Gestion — Borde sutil + boton secundario outline */}
-          <section className="rounded-[var(--radius-xl)] border border-border-subtle bg-surface p-6 flex flex-col justify-between gap-6">
+          <section data-tour="mode-gestion" className="rounded-[var(--radius-xl)] border border-border-subtle bg-surface p-6 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="h-11 w-11 rounded-[var(--radius-lg)] bg-subtle text-ink-primary flex items-center justify-center shrink-0">
