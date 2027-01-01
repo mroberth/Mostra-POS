@@ -16,7 +16,6 @@ import {
   InputField,
   KeyRoundIcon,
   Modal,
-  MostraSoftwareBadge,
   StoreMark,
 } from "../../design-system";
 import mostraMarkLight from "../../assets/mostra-mark-light.png";
@@ -412,14 +411,9 @@ export function LoginPage() {
       </aside>
 
       {/* Panel derecho — Lienzo neutro claro (#F8F9FA) + Tarjeta Login */}
-      <main className="flex flex-col justify-start lg:justify-between gap-4 lg:gap-0 px-4 py-4 sm:px-10 sm:py-8">
-        {/* Badge discreto del software arriba a la derecha */}
-        <div className="flex items-center justify-end">
-          <MostraSoftwareBadge />
-        </div>
-
+      <main className="flex flex-col justify-start lg:justify-between gap-4 lg:gap-0 px-4 py-6 sm:px-10 sm:py-8">
         {/* Tarjeta centrada de autenticacion */}
-        <div className="my-0 lg:my-8 flex items-center justify-center">
+        <div className="my-0 lg:flex-1 flex items-center justify-center">
           <section className="w-full max-w-[420px] rounded-[var(--radius-xl)] border border-border-subtle bg-surface p-5 sm:p-8">
             <div className="mb-6">
               <h2 className="text-[24px] font-bold tracking-tight text-ink-primary leading-tight">
